@@ -1478,26 +1478,89 @@
       }
     }
 
-    async function evaluateVariationMove(vm, prevClsKey = null) {
-      if (!vm || vm.evalStatus === 'pending' || vm.evalStatus === 'done') return;
-      vm.evalStatus = 'pending';
+    function applyVariationUiUpdate(vm) {
+      const mr = vm?.review;
+      if (!mr) return;
+      const chipEl = document.querySelector(`.an-var-chip[data-var-anchor="${vm.anchorPly}"][data-var-bi="${vm.branchIdx}"][data-var-step="${vm.step}"]`);
+      if (chipEl) {
+        const colStyle = ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(mr.cls.key)
+          ? `color:${mr.cls.textCol};`
+          : '';
+        chipEl.innerHTML = `${SF.renderClassIconSvg(mr.cls.key, 17)}<span style="${colStyle}">${SF.sanToFigurineHtml(vm.san, vm.side)}</span>`;
+      }
+      if (getActiveVarMove() === vm) {
+        applyVariationBadgeToBoard(vm);
+        const grSp = document.getElementById('gr-coach-speech');
+        if (grSp) grSp.innerHTML = renderVarCoachSpeechInner(vm);
+        if (panelMode === 'analysis' && activeTab === 'analysis') renderAnalysisSubTab();
+      }
+    }
 
-      const getCachedEval = async (fen, isTerminal = false) => {
-        if (isTerminal) {
-          const pos = new Chess(fen);
-          const st = pos.status();
-          const mateScore = st.winner === 'draw' ? 0 : (st.winner === 'w' ? 30000 : -30000);
-          return {
-            bestUci: null, lines: [],
-            top: { scoreCp: mateScore, mate: st.winner === 'draw' ? null : 0, wdl: st.winner === 'draw' ? [0,1000,0] : (st.winner === 'w' ? [1000,0,0] : [0,0,1000]), pv: [] },
-            second: null,
-          };
-        }
-        if (varEvalCache.has(fen)) return varEvalCache.get(fen);
-        const ev = await SF.evalPositionQuick(fen, { nodes: 45000, maxMs: 1800, multiPv: 2 });
-        varEvalCache.set(fen, ev);
+    function getKnownBeforeEval(vm) {
+      if (varEvalCache.has(vm.prevFen)) return varEvalCache.get(vm.prevFen);
+      // Instant 0ms reuse of the exact Stockfish evaluation computed during Game Review!
+      if (vm.step === 1 && reviewResult?.rawEvals?.[vm.anchorPly]) {
+        const ev = reviewResult.rawEvals[vm.anchorPly];
+        varEvalCache.set(vm.prevFen, ev);
         return ev;
+      }
+      return null;
+    }
+
+    function classifyVariationWithEvals(vm, beforeEv, afterEv, openingHit, prevClsKey) {
+      try {
+        const posBefore = new Chess(vm.prevFen);
+        const posAfter = new Chess(vm.fen);
+        const mvApplied = posBefore.clone().move({ from: vm.from, to: vm.to, promotion: vm.promotion || undefined });
+        if (!mvApplied) return null;
+        return SF.classifySingleMove({
+          posBefore,
+          posAfter,
+          mv: mvApplied,
+          beforeEv,
+          afterEv,
+          isBook: Boolean(openingHit),
+          opening: openingHit || null,
+          plyIndex: vm.plyIndex,
+          prevClsKey,
+          engineName: 'Stockfish 19',
+        });
+      } catch (err) {
+        console.warn('[Variation classify error]:', err);
+        return null;
+      }
+    }
+
+    function applyLiveEvalToVariation(vm, info) {
+      if (!vm || !info || !info.top) return;
+      // Wait for at least depth 6 for crisp first badge, then refine at depth 12
+      const d = info.depth || 0;
+      if (vm.evalStatus === 'book' || (vm.evalDepth && vm.evalDepth >= 12 && d <= vm.evalDepth)) return;
+      if (d < 6 && !vm.review) return;
+
+      const afterEv = {
+        bestUci: info.top.bestUci || info.top.pv?.[0] || null,
+        lines: info.lines || [info.top],
+        top: info.top,
+        second: info.lines?.[1] || null,
       };
+      varEvalCache.set(vm.fen, afterEv);
+
+      const beforeEv = getKnownBeforeEval(vm);
+      if (!beforeEv) return; // evaluateVariationMove will fetch prevFen and finalize
+      const mr = classifyVariationWithEvals(vm, beforeEv, afterEv, vm.openingHit || null, vm.prevClsKey || null);
+      if (!mr) return;
+      vm.review = mr;
+      vm.evalStatus = 'done';
+      vm.evalDepth = d;
+      applyVariationUiUpdate(vm);
+    }
+
+    async function evaluateVariationMove(vm, prevClsKey = null) {
+      if (!vm) return;
+      vm.prevClsKey = prevClsKey;
+      if (vm.evalStatus === 'pending' || vm.evalStatus === 'done' || vm.evalStatus === 'book') return;
+      vm.evalStatus = 'pending';
 
       const checkEcoBook = async (fen, plyIndex) => {
         if (plyIndex >= 16) return null;
@@ -1513,51 +1576,81 @@
       };
 
       try {
-        const posBefore = new Chess(vm.prevFen);
         const posAfter = new Chess(vm.fen);
-        const mvApplied = posBefore.clone().move({ from: vm.from, to: vm.to, promotion: vm.promotion });
-        if (!mvApplied) { vm.evalStatus = 'idle'; return; }
-
         const stAfter = posAfter.status();
-        const [beforeEv, afterEv, openingHit] = await Promise.all([
-          getCachedEval(vm.prevFen, false),
-          getCachedEval(vm.fen, stAfter.over),
-          checkEcoBook(vm.fen, vm.plyIndex),
-        ]);
 
-        const mr = SF.classifySingleMove({
-          posBefore,
-          posAfter,
-          mv: mvApplied,
-          beforeEv,
-          afterEv,
-          isBook: Boolean(openingHit),
-          opening: openingHit,
-          plyIndex: vm.plyIndex,
-          prevClsKey,
-          engineName: 'Stockfish 19',
-        });
-
-        vm.review = mr;
-        vm.evalStatus = 'done';
-
-        // Refresh the specific variation chip icon & color in place (even if user already moved on)
-        const chipEl = document.querySelector(`.an-var-chip[data-var-anchor="${vm.anchorPly}"][data-var-bi="${vm.branchIdx}"][data-var-step="${vm.step}"]`);
-        if (chipEl) {
-          const colStyle = ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(mr.cls.key)
-            ? `color:${mr.cls.textCol};`
-            : '';
-          chipEl.innerHTML = `${SF.renderClassIconSvg(mr.cls.key, 15)}<span style="${colStyle}">${SF.sanToFigurineHtml(vm.san, vm.side)}</span>`;
+        // 1. Check ECO opening book immediately (< 80ms) so book moves get instant 📖 badge!
+        const openingHit = await checkEcoBook(vm.fen, vm.plyIndex);
+        vm.openingHit = openingHit;
+        if (openingHit) {
+          const cachedAfter = varEvalCache.get(vm.fen) || {
+            bestUci: null, lines: [],
+            top: { scoreCp: Math.round((openingHit.ev || 0) * 100), mate: null, pv: [] },
+            second: null,
+          };
+          const cachedBefore = getKnownBeforeEval(vm) || cachedAfter;
+          const mrBook = classifyVariationWithEvals(vm, cachedBefore, cachedAfter, openingHit, prevClsKey);
+          if (mrBook) {
+            vm.review = mrBook;
+            vm.evalStatus = 'book';
+            applyVariationUiUpdate(vm);
+            return;
+          }
         }
 
-        // If this variation move is still the active board position, show its badge & Coach evaluation live!
-        if (getActiveVarMove() === vm) {
-          applyVariationBadgeToBoard(vm);
-          const grSp = document.getElementById('gr-coach-speech');
-          if (grSp) grSp.innerHTML = renderVarCoachSpeechInner(vm);
-          if (panelMode === 'analysis' && activeTab === 'analysis') renderAnalysisSubTab();
+        // 2. Get beforeEv (0ms from Game Review rawEvals or cache; fallback to quick eval if needed)
+        let beforeEv = getKnownBeforeEval(vm);
+        if (!beforeEv) {
+          beforeEv = await SF.evalPositionQuick(vm.prevFen, { nodes: 35000, maxMs: 1400, multiPv: 2 });
+          varEvalCache.set(vm.prevFen, beforeEv);
         }
-      } catch {
+
+        // 3. Handle checkmate / stalemate / draw instantly
+        if (stAfter.over) {
+          const mateScore = stAfter.winner === 'draw' ? 0 : (stAfter.winner === 'w' ? 30000 : -30000);
+          const termEv = {
+            bestUci: null, lines: [],
+            top: { scoreCp: mateScore, mate: stAfter.winner === 'draw' ? null : 0, wdl: stAfter.winner === 'draw' ? [0,1000,0] : (stAfter.winner === 'w' ? [1000,0,0] : [0,0,1000]), pv: [] },
+            second: null,
+          };
+          varEvalCache.set(vm.fen, termEv);
+          const mrTerm = classifyVariationWithEvals(vm, beforeEv, termEv, null, prevClsKey);
+          if (mrTerm) { vm.review = mrTerm; vm.evalStatus = 'done'; applyVariationUiUpdate(vm); }
+          return;
+        }
+
+        // 4. If afterEv is already cached (e.g., from live SF19 or earlier click), classify immediately!
+        if (varEvalCache.has(vm.fen)) {
+          const mrCached = classifyVariationWithEvals(vm, beforeEv, varEvalCache.get(vm.fen), null, prevClsKey);
+          if (mrCached) { vm.review = mrCached; vm.evalStatus = 'done'; applyVariationUiUpdate(vm); return; }
+        }
+
+        // 5. Otherwise, if live Stockfish is enabled, let updateLiveEngineUI(info) classify with ZERO CPU contention!
+        //    Only spin up quick worker if live Stockfish is OFF or hasn't returned within 2.5s.
+        if (!state.sfSettings.enabled || state.sfSettings.engineId === 'off') {
+          const afterEv = await SF.evalPositionQuick(vm.fen, { nodes: 35000, maxMs: 1600, multiPv: 2 });
+          varEvalCache.set(vm.fen, afterEv);
+          const mrQuick = classifyVariationWithEvals(vm, beforeEv, afterEv, null, prevClsKey);
+          if (mrQuick) { vm.review = mrQuick; vm.evalStatus = 'done'; applyVariationUiUpdate(vm); }
+        } else {
+          vm.evalStatus = 'awaiting_live';
+          setTimeout(async () => {
+            if (vm.evalStatus !== 'awaiting_live') return;
+            try {
+              const afterEv = varEvalCache.get(vm.fen) || await SF.evalPositionQuick(vm.fen, { nodes: 30000, maxMs: 1500, multiPv: 2 });
+              varEvalCache.set(vm.fen, afterEv);
+              if (vm.evalStatus === 'awaiting_live') {
+                const mrFb = classifyVariationWithEvals(vm, beforeEv, afterEv, null, prevClsKey);
+                if (mrFb) { vm.review = mrFb; vm.evalStatus = 'done'; applyVariationUiUpdate(vm); }
+              }
+            } catch (err) {
+              console.warn('[Variation fallback eval error]:', err);
+              vm.evalStatus = 'idle';
+            }
+          }, 2200);
+        }
+      } catch (err) {
+        console.warn('[evaluateVariationMove error]:', err);
         vm.evalStatus = 'idle';
       }
     }
@@ -1965,6 +2058,10 @@
       if (grVarEval && info.top && inVar) {
         grVarEval.textContent = SF.formatEval(info.top.scoreCp, info.top.mate);
         grVarEval.className = 'eval-chip ' + (info.top.scoreCp >= 0 ? 'white' : 'black');
+      }
+      if (inVar) {
+        const activeVm = getActiveVarMove();
+        if (activeVm && info.top) applyLiveEvalToVariation(activeVm, info);
       }
     }
 
@@ -2508,7 +2605,7 @@
           const vColStyle = (vmr && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(vmr.cls.key))
             ? `color:${vmr.cls.textCol};`
             : '';
-          const vIcon = vmr ? SF.renderClassIconSvg(vmr.cls.key, 15) : '';
+          const vIcon = vmr ? SF.renderClassIconSvg(vmr.cls.key, 17) : `<span class="an-var-pending-dot" title="Đang đánh giá..."></span>`;
           return `${numTxt}<span class="an-var-chip ${isCur ? 'cur' : ''}" data-var-anchor="${anchorPly}" data-var-bi="${bi}" data-var-step="${idx + 1}">${vIcon}<span style="${vColStyle}">${SF.sanToFigurineHtml(m.san, m.side)}</span></span>`;
         }).join('');
         return `
@@ -3074,7 +3171,6 @@
   document.querySelectorAll('#sidebar-nav .nav-item').forEach(btn => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
-  document.getElementById('btn-theme-quick').onclick = () => openDiamondEngineSettingsModal(() => {}, 'board');
   document.getElementById('btn-settings-quick').onclick = () => openDiamondEngineSettingsModal(() => {}, 'engine');
   document.getElementById('btn-re-quick').onclick = () => window.open('/re', '_blank');
   document.getElementById('btn-sound-quick').onclick = (e) => {

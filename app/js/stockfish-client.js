@@ -949,6 +949,7 @@ window.StockfishClient = (() => {
             counts: cee.counts,
             moves: moveReviews,
             evalGraph: graphPoints,
+            rawEvals: evals,
           };
           if (onDone) onDone(result);
           return result;
@@ -1027,6 +1028,7 @@ window.StockfishClient = (() => {
       counts,
       moves: moveReviews,
       evalGraph: evals.map(e => evalToWhiteWinPct(e.top.scoreCp, e.top.mate, e.top.wdl)),
+      rawEvals: evals,
     };
     if (onDone) onDone(result);
     return result;

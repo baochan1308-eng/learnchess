@@ -1456,9 +1456,9 @@ html, body {
 .an-var-chip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: 5px;
   cursor: pointer;
   font-weight: 700;
   color: #dcdfe6;
@@ -1474,6 +1474,18 @@ html, body {
   background: rgba(255,255,255,0.22);
   color: #fff;
   box-shadow: inset 0 -2px 0 rgba(255,255,255,0.28);
+}
+.an-var-pending-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.38);
+  animation: cc-var-pulse 1s ease-in-out infinite;
+  flex-shrink: 0;
+}
+@keyframes cc-var-pulse {
+  0%, 100% { opacity: 0.3; transform: scale(0.85); }
+  50% { opacity: 0.9; transform: scale(1.1); }
 }
 .an-var-del {
   background: transparent;
