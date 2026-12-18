@@ -64,6 +64,7 @@
   function cleanupView() {
     SF.stopLiveAnalysis();
     SF.cancelGameReview();
+    if (state.activeAutoPlayStop) { state.activeAutoPlayStop(); state.activeAutoPlayStop = null; }
     if (state.activeBoard) { state.activeBoard.destroy(); state.activeBoard = null; }
     if (state.activeKeyHandler) {
       window.removeEventListener('keydown', state.activeKeyHandler);
@@ -1324,11 +1325,94 @@
     // Map: anchorPly (number) -> Array<{ moves: Array<{ san, uci, from, to, side, moveNum, fen }> }>
     const savedVariations = new Map();
     let activeVar = null; // null | { anchorPly, branchIdx, step } (step is 1..moves.length)
+    let autoPlayTimer = null;
     let expandedPvs = new Set();
     let isFavorited = false;
     let latestLiveInfo = null;
     let lastEvalState = { scoreCp: 0, mate: null, wdl: null };
     let detectedOpening = { c: '—', n: g.tournament?.name || 'Đang nhận diện khai cuộc...' };
+
+    function stopAutoPlay() {
+      if (autoPlayTimer) {
+        clearInterval(autoPlayTimer);
+        autoPlayTimer = null;
+      }
+      document.querySelectorAll('.cc-btn-play').forEach(btn => {
+        btn.classList.remove('playing');
+        btn.title = 'Tự động phát (Space)';
+        btn.innerHTML = TRANSPORT_SVG.play;
+      });
+    }
+    state.activeAutoPlayStop = stopAutoPlay;
+
+    const TRANSPORT_SVG = {
+      first: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="6" x2="7" y2="18"/><polyline points="17 6 11 12 17 18"/></svg>`,
+      prev:  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 6 9 12 15 18"/></svg>`,
+      play:  `<svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.2v13.6c0 .8.85 1.3 1.54.9l10.6-6.8a1.05 1.05 0 0 0 0-1.8L9.54 4.3A1.05 1.05 0 0 0 8 5.2z"/></svg>`,
+      pause: `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4.4" height="14" rx="1.2"/><rect x="13.6" y="5" width="4.4" height="14" rx="1.2"/></svg>`,
+      next:  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>`,
+      last:  `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 6 13 12 7 18"/><line x1="17" y1="6" x2="17" y2="18"/></svg>`,
+    };
+
+    function getNavDisabled() {
+      const inVar = isInVariation();
+      const br = inVar ? getActiveBranch() : null;
+      const atStart = !inVar && curPly <= 0;
+      const atEnd = inVar ? (!br || activeVar.step >= br.moves.length) : (curPly >= positions.length - 1);
+      return { atStart, atEnd };
+    }
+
+    function renderTransportNavHtml(prefix) {
+      const { atStart, atEnd } = getNavDisabled();
+      const isPlaying = Boolean(autoPlayTimer);
+      return `
+        <div class="cc-transport-nav">
+          <button id="${prefix}-first" title="Nước đầu (Home)" ${atStart ? 'disabled' : ''}>${TRANSPORT_SVG.first}</button>
+          <button id="${prefix}-prev" title="Lùi (←)" ${atStart ? 'disabled' : ''}>${TRANSPORT_SVG.prev}</button>
+          <button id="${prefix}-play" class="cc-btn-play ${isPlaying ? 'playing' : ''}" title="${isPlaying ? 'Tạm dừng (Space)' : 'Tự động phát (Space)'}" ${atEnd && !isPlaying ? 'disabled' : ''}>${isPlaying ? TRANSPORT_SVG.pause : TRANSPORT_SVG.play}</button>
+          <button id="${prefix}-next" title="Tiến (→)" ${atEnd ? 'disabled' : ''}>${TRANSPORT_SVG.next}</button>
+          <button id="${prefix}-last" title="Nước cuối (End)" ${atEnd ? 'disabled' : ''}>${TRANSPORT_SVG.last}</button>
+        </div>
+      `;
+    }
+
+    function toggleAutoPlay() {
+      if (autoPlayTimer) {
+        stopAutoPlay();
+        return;
+      }
+      const { atEnd } = getNavDisabled();
+      if (atEnd && !isInVariation() && positions.length > 1) {
+        gotoPly(0, { fromAutoPlay: true });
+      }
+      autoPlayTimer = setInterval(() => {
+        if (isInVariation()) {
+          const br = getActiveBranch();
+          if (br && activeVar.step < br.moves.length) {
+            gotoVariation(activeVar.anchorPly, activeVar.branchIdx, activeVar.step + 1, { fromAutoPlay: true });
+          } else {
+            stopAutoPlay();
+          }
+        } else if (curPly < positions.length - 1) {
+          gotoPly(curPly + 1, { fromAutoPlay: true });
+        } else {
+          stopAutoPlay();
+        }
+      }, 900);
+      document.querySelectorAll('.cc-btn-play').forEach(btn => {
+        btn.classList.add('playing');
+        btn.title = 'Tạm dừng (Space)';
+        btn.innerHTML = TRANSPORT_SVG.pause;
+      });
+    }
+
+    function bindTransportNav(prefix) {
+      document.getElementById(`${prefix}-first`)?.addEventListener('click', () => { stopAutoPlay(); gotoPly(0); });
+      document.getElementById(`${prefix}-prev`)?.addEventListener('click', () => { stopAutoPlay(); stepBackSmart(); });
+      document.getElementById(`${prefix}-play`)?.addEventListener('click', toggleAutoPlay);
+      document.getElementById(`${prefix}-next`)?.addEventListener('click', () => { stopAutoPlay(); stepForwardSmart(); });
+      document.getElementById(`${prefix}-last`)?.addEventListener('click', () => { stopAutoPlay(); gotoPly(positions.length - 1); });
+    }
 
     function getActiveBranch() {
       if (!activeVar) return null;
@@ -1403,7 +1487,8 @@
       return true;
     }
 
-    function gotoVariation(anchorPly, branchIdx, step) {
+    function gotoVariation(anchorPly, branchIdx, step, { fromAutoPlay = false } = {}) {
+      if (!fromAutoPlay) stopAutoPlay();
       const list = savedVariations.get(anchorPly);
       const br = list && list[branchIdx];
       if (!br || !br.moves.length) { gotoPly(anchorPly); return; }
@@ -1505,6 +1590,7 @@
       theme: state.theme,
       flipped,
       onMove(mv) {
+        stopAutoPlay();
         const prevFen = isInVariation() ? getActiveVarMove().fen : positions[curPly].fen();
         playMoveSound(mv);
         if (retryMode) {
@@ -1861,10 +1947,13 @@
       // ==================== PANEL MODE B: AUTHENTIC CHESS.COM "XEM LẠI VÁN ĐẤU" ====================
       if (panelMode === 'review') {
         const soundIco = Sound.isEnabled() ? '🔊' : '🔇';
+        const leftActionHtml = reviewSubMode === 'walkthrough'
+          ? `<button class="gr-back-summary" id="gr-nav-summary" title="Quay về bảng tổng kết">‹ Tóm tắt</button>`
+          : `<button class="gr-icon-btn ${isFavorited ? 'fav-on' : ''}" id="gr-btn-fav" title="Lưu ván đấu yêu thích">${isFavorited ? '♥' : '♡'}</button>`;
         const headerHtml = `
           <div class="gr-header">
-            <button class="gr-icon-btn ${isFavorited ? 'fav-on' : ''}" id="gr-btn-fav" title="Lưu ván đấu yêu thích">${isFavorited ? '♥' : '♡'}</button>
-            <div class="gr-header-title">${REVIEW_STAR_SVG}<span>Xem lại ván đấu</span></div>
+            ${leftActionHtml}
+            <div class="gr-header-title">${REVIEW_STAR_SVG}<span>Xem lại</span></div>
             <div style="display:flex;align-items:center;gap:2px;">
               <button class="gr-icon-btn" id="gr-btn-flip" title="Lật bàn cờ (F)">⇅</button>
               <button class="gr-icon-btn" id="gr-btn-sound" title="Bật/tắt âm thanh">${soundIco}</button>
@@ -2092,38 +2181,16 @@
           </div>
 
           <div class="gr-bottom-cta">
-            <div class="gr-walk-nav">
-              <button class="btn-dark icon-only" id="gr-nav-first" title="Nước đầu">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3" width="2.2" height="10" rx="0.8"/><path d="M13.2 3.2a.8.8 0 0 1 1.2.7v8.2a.8.8 0 0 1-1.2.7L6 8.7a.8.8 0 0 1 0-1.4l7.2-4.1z"/></svg>
-              </button>
-              <button class="btn-dark icon-only" id="gr-nav-prev" title="Lùi">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.6 2.8a.9.9 0 0 1 1.4.75v8.9a.9.9 0 0 1-1.4.75L4.4 8.75a.9.9 0 0 1 0-1.5l7.2-4.45z"/></svg>
-              </button>
-              <button class="btn-dark" id="gr-nav-summary" style="font-size:13px;">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="opacity:0.9;"><rect x="1.5" y="8" width="3" height="6.5" rx="0.8"/><rect x="6.5" y="4.5" width="3" height="10" rx="0.8"/><rect x="11.5" y="1.5" width="3" height="13" rx="0.8"/></svg>
-                <span>Tóm tắt</span>
-              </button>
-              <button class="btn-green" id="gr-nav-next" style="font-size:14.5px;">
-                ${curPly < positions.length - 1
-                  ? '<span>Tiếp theo</span><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4.4 2.8a.9.9 0 0 0-1.4.75v8.9a.9.9 0 0 0 1.4.75l7.2-4.45a.9.9 0 0 0 0-1.5L4.4 2.8z"/></svg>'
-                  : '<span>Hoàn tất</span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg>'}
-              </button>
-            </div>
+            ${renderTransportNavHtml('gr-nav')}
           </div>
         `;
 
         bindReviewHeaderEvents();
         bindEvalGraphClick();
         bindMoveListClicks(panel);
+        bindTransportNav('gr-nav');
 
-        document.getElementById('gr-nav-first').onclick = () => gotoPly(0);
-        document.getElementById('gr-nav-prev').onclick = stepBackSmart;
-        document.getElementById('gr-nav-summary').onclick = () => { showLineState = null; showBestAltMode = false; activeVar = null; reviewSubMode = 'overview'; renderRightPanel(); };
-        document.getElementById('gr-nav-next').onclick = () => {
-          if (isInVariation()) stepForwardSmart();
-          else if (curPly < positions.length - 1) gotoPly(curPly + 1);
-          else { reviewSubMode = 'overview'; renderRightPanel(); }
-        };
+        document.getElementById('gr-nav-summary')?.addEventListener('click', () => { stopAutoPlay(); showLineState = null; showBestAltMode = false; activeVar = null; reviewSubMode = 'overview'; renderRightPanel(); });
         document.getElementById('gr-btn-exit-var')?.addEventListener('click', () => gotoPly(activeVar.anchorPly));
 
         document.getElementById('gr-btn-show-best')?.addEventListener('click', () => {
@@ -2195,12 +2262,7 @@
         <div class="an-body" id="an-tab-content"></div>
 
         <div class="an-bottom">
-          <div class="an-nav-btns">
-            <button id="an-first" title="Nước đầu (Home)">⏮</button>
-            <button id="an-prev" title="Lùi (←)">◀</button>
-            <button id="an-next" title="Tiến (→)">▶</button>
-            <button id="an-last" title="Nước cuối (End)">⏭</button>
-          </div>
+          ${renderTransportNavHtml('an')}
           <div class="an-foot-actions">
             <button id="an-btn-new">🔍 Mới</button>
             <button id="an-btn-save">💾 Lưu</button>
@@ -2212,6 +2274,7 @@
 
       panel.querySelectorAll('#an-tabs .an-tab').forEach(btn => {
         btn.onclick = () => {
+          stopAutoPlay();
           activeTab = btn.dataset.atab;
           renderAnalysisSubTab();
           if (activeTab !== 'games') triggerLiveStockfish(board.chess.fen());
@@ -2224,10 +2287,7 @@
         triggerLiveStockfish(board.chess.fen());
       };
       document.getElementById('btn-sf-settings').onclick = openSettingsAndSync;
-      document.getElementById('an-first').onclick = () => gotoPly(0);
-      document.getElementById('an-prev').onclick = stepBackSmart;
-      document.getElementById('an-next').onclick = stepForwardSmart;
-      document.getElementById('an-last').onclick = () => gotoPly(positions.length - 1);
+      bindTransportNav('an');
       document.getElementById('an-btn-review').onclick = () => startFullStockfishReview({ switchToReview: true });
       document.getElementById('an-btn-new').onclick = openImportModal;
       document.getElementById('an-btn-save').onclick = saveCurrentGame;
@@ -2250,6 +2310,7 @@
         renderRightPanel();
       });
       document.getElementById('gr-btn-to-analysis')?.addEventListener('click', () => {
+        stopAutoPlay();
         showLineState = null;
         showBestAltMode = false;
         panelMode = 'analysis';
@@ -2680,7 +2741,8 @@
       document.getElementById('m-close').onclick = closeModal;
     }
 
-    function gotoPly(p, { skipPanelRender = false, keepRetry = false } = {}) {
+    function gotoPly(p, { skipPanelRender = false, keepRetry = false, fromAutoPlay = false } = {}) {
+      if (!fromAutoPlay) stopAutoPlay();
       if (!keepRetry) retryMode = null;
       showLineState = null;
       showBestAltMode = false;
@@ -2706,10 +2768,11 @@
 
     state.activeKeyHandler = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); stepBackSmart(); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); stepForwardSmart(); }
-      else if (e.key === 'Home' || e.key === 'ArrowUp') { e.preventDefault(); gotoPly(0); }
-      else if (e.key === 'End' || e.key === 'ArrowDown') { e.preventDefault(); gotoPly(positions.length - 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stopAutoPlay(); stepBackSmart(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stopAutoPlay(); stepForwardSmart(); }
+      else if (e.key === ' ') { e.preventDefault(); toggleAutoPlay(); }
+      else if (e.key === 'Home' || e.key === 'ArrowUp') { e.preventDefault(); stopAutoPlay(); gotoPly(0); }
+      else if (e.key === 'End' || e.key === 'ArrowDown') { e.preventDefault(); stopAutoPlay(); gotoPly(positions.length - 1); }
       else if (e.key.toLowerCase() === 'f') { flipBoardAndSync(); }
     };
     window.addEventListener('keydown', state.activeKeyHandler);

@@ -1269,46 +1269,62 @@ html, body {
 .gr-walk-btn.active { background: rgba(129,182,76,0.22); border-color: var(--green); color: #b9eb85; }
 .gr-walk-btn.retry { color: var(--gold); border-color: rgba(245,185,56,0.35); }
 
-.gr-walk-nav {
+/* Chess.com 5-button translucent transport nav (|< < ▶ > >|) */
+.cc-transport-nav {
   display: grid;
-  grid-template-columns: 44px 44px auto 1fr;
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
   align-items: center;
 }
-.gr-walk-nav button {
+.cc-transport-nav button {
   height: 44px;
-  padding: 0 13px;
-  border-radius: 8px;
-  font-weight: 800;
-  cursor: pointer;
-  white-space: nowrap;
+  padding: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #cfd4dc;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  line-height: 1;
-  box-sizing: border-box;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s, color 0.14s, transform 0.08s;
+  box-shadow: none;
 }
-.gr-walk-nav button.icon-only {
-  padding: 0;
+.cc-transport-nav button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
 }
-.gr-walk-nav .btn-dark {
-  background: #31343b;
-  border: 1px solid rgba(255,255,255,0.09);
-  box-shadow: inset 0 -3px 0 rgba(0,0,0,0.32);
-}
-.gr-walk-nav .btn-dark:hover {
-  background: #3d414a;
-}
-.gr-walk-nav .btn-green {
-  border: 1px solid rgba(154,214,88,0.28);
-  box-shadow: inset 0 -3px 0 #4d7827;
-}
-.gr-walk-nav .btn-green:active,
-.gr-walk-nav .btn-dark:active {
+.cc-transport-nav button:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: inset 0 -1px 0 rgba(0,0,0,0.3);
+  background: rgba(255, 255, 255, 0.18);
+}
+.cc-transport-nav button.playing {
+  background: rgba(129, 182, 76, 0.22);
+  border-color: rgba(129, 182, 76, 0.55);
+  color: #d6f5a3;
+}
+.cc-transport-nav button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+.gr-back-summary {
+  background: transparent;
+  border: none;
+  color: #d0d4dc;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.gr-back-summary:hover {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
 }
 
 .player-ava img {
