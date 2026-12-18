@@ -232,7 +232,7 @@
   // MODULE 1: KHAI CUỘC — TẤT CẢ 61.195 BIẾN THỂ & 103 HỌ KHAI CUỘC (CHESS.COM ECO.JSON)
   // =========================================================================================
   function renderOpenings() {
-    document.title = 'Khai cuộc & 61.195 Biến thể - Chess.com Diamond';
+    document.title = 'Khai cuộc & 61.195 Biến thể - learnchezz';
 
     let chess = new Chess();
     let activeTab = 'library'; // 'library' | 'tree' | 'train'
@@ -835,7 +835,7 @@
     const categories = ['Tất cả', ...new Set(list.map(d => d.category))];
     let activeCat = 'Tất cả';
 
-    document.title = `${isEnd ? 'Tàn cuộc' : 'Trung cuộc'}: ${drill.title} - Chess.com Diamond`;
+    document.title = `${isEnd ? 'Tàn cuộc' : 'Trung cuộc'}: ${drill.title} - learnchezz`;
 
     const chess = new Chess(drill.fen);
     const userColor = drill.side || chess.turn;
@@ -1100,7 +1100,7 @@
   // MODULE 4: PHÂN TÍCH & XEM LẠI VÁN ĐẤU (STOCKFISH 19 + CHESS.COM CEE WASM — GÓI DIAMOND)
   // =========================================================================================
   function renderAnalysis(game, { autoReview = false, initialTab = 'analysis' } = {}) {
-    document.title = 'Phân tích Stockfish 19 - Chess.com Diamond';
+    document.title = 'Phân tích Stockfish 19 - learnchezz';
     const g = game || parsePGN(BRILLIANT_DEMO_PGN);
     const startFen = g.headers?.FEN || START_FEN;
     const positions = [new Chess(startFen)];

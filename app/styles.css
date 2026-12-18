@@ -77,8 +77,8 @@ html, body {
   color: #fff;
 }
 .brand-logo .pawn-svg { width: 24px; height: 28px; flex-shrink: 0; }
-.brand-logo .wordmark { font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
-.brand-logo .wordmark small { font-size: 13px; font-weight: 700; opacity: 0.9; }
+.brand-logo .wordmark { font-size: 19px; font-weight: 800; letter-spacing: -0.4px; white-space: nowrap; }
+.brand-logo .wordmark-accent { color: var(--green); }
 
 .nav-list { display: flex; flex-direction: column; gap: 2px; }
 .nav-item {

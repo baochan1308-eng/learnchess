@@ -1,6 +1,6 @@
 {
-  "name": "Chess.com Diamond Mastery (Stockfish 19)",
-  "short_name": "Chess Diamond",
+  "name": "learnchezz — Stockfish 19 Full + 61,195 Openings",
+  "short_name": "learnchezz",
   "description": "Học 61.195 khai cuộc, luyện trung cuộc & tàn cuộc, phân tích & xem lại ván đấu bằng Stockfish 19 Full + Chess.com CEE CAPS2",
   "start_url": "/",
   "scope": "/",
