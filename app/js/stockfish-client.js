@@ -36,12 +36,12 @@ window.StockfishClient = (() => {
     },
   };
 
-  // Exact Chess.com Diamond strength presets (8-core Stockfish 19 Full 95MB NNUE + Chess.com CEE CAPS2)
+  // Exact Chess.com Diamond strength presets (Server 8-core SF19 Full OR Browser 6-worker Parallel Pool + Chess.com CEE CAPS2)
   const REVIEW_STRENGTHS = {
-    fast:     { id: 'fast',     label: 'Nhanh (~4 giây · SF19 Full 95MB · Elo 3270)',      depth: 14, maxMs: 600,  rating: 3270 },
-    standard: { id: 'standard', label: 'Tiêu chuẩn (~9 giây · SF19 Full 95MB · Elo 3430)', depth: 16, maxMs: 1200, rating: 3430 },
-    deep:     { id: 'deep',     label: 'Sâu (~20 giây · SF19 Full 95MB · Elo 3500 · 💎)',  depth: 18, maxMs: 2400, rating: 3500 },
-    maximum:  { id: 'maximum',  label: 'Tối đa (~50 giây · SF19 Full 95MB · Elo 3560 · 💎)', depth: 20, maxMs: 4500, rating: 3560 },
+    fast:     { id: 'fast',     label: 'Nhanh (~3 giây · Elo 3270)',        depth: 14, maxMs: 700,  rating: 3270 },
+    standard: { id: 'standard', label: 'Tiêu chuẩn (~6 giây · Elo 3430)',   depth: 16, maxMs: 1300, rating: 3430 },
+    deep:     { id: 'deep',     label: 'Sâu (~14 giây · Elo 3500 · 💎)',    depth: 18, maxMs: 2400, rating: 3500 },
+    maximum:  { id: 'maximum',  label: 'Tối đa (~30 giây · Elo 3560 · 💎)', depth: 20, maxMs: 4200, rating: 3560 },
   };
 
   // Exact Chess.com classification tokens & authentic hex palette
@@ -193,15 +193,17 @@ window.StockfishClient = (() => {
   }
 
   class UCIWorker {
-    constructor(engineId = 'sf19_full') {
+    constructor(engineId = 'sf19_full', opts = {}) {
       this.engineId = ENGINES[engineId]?.workerUrl ? engineId : 'sf19_full';
       this.spec = ENGINES[this.engineId];
+      this.hashMb = opts.hashMb || this.spec.hashMb || 64;
       this.worker = null;
       this.ready = false;
       this.searching = false;
       this.engineName = this.spec.shortName;
       this.supportsWdl = false;
       this.supportsThreads = false;
+      this._curMultiPv = null;
       this.listeners = new Set();
       this._initPromise = null;
     }
@@ -221,7 +223,7 @@ window.StockfishClient = (() => {
                 w.postMessage(`setoption name Threads value ${LIVE_THREADS}`);
               }
               if (this.supportsWdl) w.postMessage('setoption name UCI_ShowWDL value true');
-              w.postMessage(`setoption name Hash value ${this.spec.hashMb || 64}`);
+              w.postMessage(`setoption name Hash value ${this.hashMb}`);
               w.postMessage('isready');
             } else if (line === 'readyok' && !this.ready) {
               this.ready = true;
@@ -245,6 +247,7 @@ window.StockfishClient = (() => {
       if (this.worker) { this.worker.terminate(); this.worker = null; }
       this.ready = false;
       this.searching = false;
+      this._curMultiPv = null;
       this._initPromise = null;
       this.listeners.clear();
     }
@@ -363,43 +366,97 @@ window.StockfishClient = (() => {
   }
 
   // Consistent node/depth-locked evaluation with safety timeout so scores stay crisp on both local & Vercel!
-  function evalOnePosition(worker, fen, { depth = 14, nodes = 0, maxMs = 1200, multiPv = 2 }) {
+  function evalOnePosition(worker, fen, { depth = 14, nodes = 0, maxMs = 1200, multiPv = 2, ctrl = null }) {
     return new Promise((resolve) => {
+      if (ctrl?.aborted) {
+        resolve({ bestUci: null, lines: [], top: { scoreCp: 0, mate: null, wdl: [500, 0, 500], pv: [] }, second: null });
+        return;
+      }
       const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
       const linesMap = new Map();
       let readySeen = false;
+      let settled = false;
       let timer = null;
+
+      const finish = (bestUci) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        worker.searching = false;
+        unsub();
+        const lines = [...linesMap.values()].sort((a, b) => a.multipv - b.multipv);
+        resolve({
+          bestUci: (bestUci || lines[0]?.pv?.[0] || null),
+          lines,
+          top: lines[0] || { scoreCp: 0, mate: null, wdl: [500, 0, 500], pv: [] },
+          second: lines[1] || null,
+        });
+      };
+
+      const startSearch = () => {
+        readySeen = true;
+        worker.searching = true;
+        worker.send(`position fen ${fen}`);
+        worker.send(nodes > 0 ? `go nodes ${nodes}` : `go depth ${depth}`);
+        timer = setTimeout(() => {
+          worker._needsReadySync = true;
+          if (worker.searching) worker.send('stop');
+          setTimeout(() => finish(null), 350);
+        }, maxMs);
+      };
+
       const unsub = worker.onLine((line) => {
+        if (ctrl?.aborted) { finish(null); return; }
         if (line === 'readyok' && !readySeen) {
-          readySeen = true;
-          worker.searching = true;
-          worker.send(`position fen ${fen}`);
-          worker.send(nodes > 0 ? `go nodes ${nodes}` : `go depth ${depth}`);
-          timer = setTimeout(() => { if (worker.searching) worker.send('stop'); }, maxMs);
+          worker._needsReadySync = false;
+          startSearch();
           return;
         }
         if (!readySeen) return;
         const parsed = parseInfoLine(line, turn);
         if (parsed) linesMap.set(parsed.multipv, parsed);
         else if (line.startsWith('bestmove ')) {
-          if (timer) clearTimeout(timer);
-          worker.searching = false;
-          unsub();
-          const lines = [...linesMap.values()].sort((a, b) => a.multipv - b.multipv);
-          resolve({
-            bestUci: (line.split(' ')[1] || lines[0]?.pv?.[0] || null),
-            lines,
-            top: lines[0] || { scoreCp: 0, mate: null, wdl: [500, 0, 500], pv: [] },
-            second: lines[1] || null,
-          });
+          finish(line.split(' ')[1]);
         }
       });
-      worker.send(`setoption name MultiPV value ${multiPv}`);
-      worker.send('isready');
+
+      if (worker._curMultiPv !== multiPv || worker._needsReadySync) {
+        worker._curMultiPv = multiPv;
+        worker.send(`setoption name MultiPV value ${multiPv}`);
+        worker.send('isready');
+      } else {
+        startSearch();
+      }
     });
   }
 
-  let reviewAbortCtrl = { aborted: false, worker: null, fetchAbort: null };
+  let serverPoolUnavailable = (typeof location !== 'undefined' && /\.vercel\.app$/i.test(location.hostname));
+  let browserReviewPool = [];
+  let reviewAbortCtrl = { aborted: false, worker: null, fetchAbort: null, usingPool: false };
+
+  function getBrowserPoolSize() {
+    const cores = Number(navigator.hardwareConcurrency || 4);
+    if (cores >= 8) return 6;
+    if (cores >= 4) return 4;
+    return 2;
+  }
+
+  async function ensureBrowserReviewPool(poolSize, ctrl) {
+    while (browserReviewPool.length < poolSize) {
+      browserReviewPool.push(new UCIWorker('sf19_lite', { hashMb: 16 }));
+    }
+    const active = browserReviewPool.slice(0, poolSize);
+    // Warm worker 0 first so the 1.8MB WASM populates browser HTTP cache once before workers 1..N-1 boot in parallel!
+    if (!active[0].ready) {
+      await active[0].init();
+      if (ctrl?.aborted) return [];
+    }
+    const unready = active.slice(1).filter(w => !w.ready);
+    if (unready.length) {
+      await Promise.all(unready.map(w => w.init()));
+    }
+    return active;
+  }
 
   function cancelGameReview() {
     reviewAbortCtrl.aborted = true;
@@ -410,6 +467,13 @@ window.StockfishClient = (() => {
     if (reviewAbortCtrl.worker) {
       reviewAbortCtrl.worker.terminate();
       reviewAbortCtrl.worker = null;
+    }
+    if (reviewAbortCtrl.usingPool && browserReviewPool.length) {
+      for (const w of browserReviewPool) {
+        try { w.terminate(); } catch {}
+      }
+      browserReviewPool = [];
+      reviewAbortCtrl.usingPool = false;
     }
   }
 
@@ -474,28 +538,23 @@ window.StockfishClient = (() => {
     const ctrl = { aborted: false, worker: null, fetchAbort };
     reviewAbortCtrl = ctrl;
 
-    // Kick off Chess.com CEE WASM worker boot in parallel with Stockfish 19 Full + ECO book lookup!
+    // Kick off Chess.com CEE WASM worker boot AND ECO book lookup in parallel (never block Stockfish!)
     const ceeBootPromise = window.CEEClient ? window.CEEClient.ensureWorker().catch(() => null) : Promise.resolve(null);
-
-    let bookFlags = null;
-    let deepestOpening = null;
-    try {
-      const bookResp = await fetch('/api/eco/check-book', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ucis: sanMoves.map(m => m.uci),
-          fens: positions.slice(1).map(p => p.fen()),
-        }),
-      }).then(r => r.json());
-      bookFlags = bookResp.bookFlags || null;
-      deepestOpening = bookResp.deepestOpening || null;
-    } catch {}
+    const bookPromise = fetch('/api/eco/check-book', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ucis: sanMoves.map(m => m.uci),
+        fens: positions.slice(1).map(p => p.fen()),
+      }),
+      signal: fetchAbort.signal,
+    }).then(r => (r.ok ? r.json() : {})).catch(() => ({}));
 
     const totalPlies = sanMoves.length;
     let evals = null;
     let avgDepthReported = 0;
     let workersReported = 1;
+    let usedBrowserParallelPool = false;
 
     // Build FENs & terminal position overrides
     const fens = positions.map(p => p.fen());
@@ -511,118 +570,141 @@ window.StockfishClient = (() => {
       };
     });
 
-    // PRIMARY ENGINE PATH: Multi-Core Local Server Stockfish 19 Full (95MB NNUE) Pool (8 parallel workers!)
-    try {
-      const resp = await fetch('/api/diamond-eval-game', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fens, terminalFlags, engineId: resolvedEngineId, strengthId }),
-        signal: fetchAbort.signal,
-      });
-      if (resp.ok && resp.body) {
-        const reader = resp.body.getReader();
-        const dec = new TextDecoder('utf-8');
-        let textBuf = '';
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done || ctrl.aborted) break;
-          textBuf += dec.decode(value, { stream: true });
-          let nl;
-          while ((nl = textBuf.indexOf('\n')) !== -1) {
-            const raw = textBuf.slice(0, nl).trim();
-            textBuf = textBuf.slice(nl + 1);
-            if (!raw) continue;
-            const msg = JSON.parse(raw);
-            if (msg.type === 'booting' && onProgress) {
-              workersReported = msg.workers || 8;
-              onProgress({
-                done: 0, total: positions.length, ply: 0,
-                engineName: `${resolvedEngineId === 'sf19_full' ? 'Stockfish 19 Full 95MB' : 'Stockfish 19 Lite'} (${workersReported} luồng)`,
-                workers: workersReported, avgDepth: 0, stage: 'booting',
-              });
-            } else if (msg.type === 'progress' && onProgress) {
-              workersReported = msg.workers || workersReported;
-              avgDepthReported = msg.avgDepth || avgDepthReported;
-              onProgress({
-                done: msg.done, total: msg.total, ply: msg.done,
-                engineName: `${resolvedEngineId === 'sf19_full' ? 'Stockfish 19 Full 95MB' : 'Stockfish 19 Lite'} (${workersReported} luồng · avg d${avgDepthReported})`,
-                workers: workersReported, avgDepth: avgDepthReported, stage: 'sf19',
-              });
-            } else if (msg.type === 'done') {
-              evals = msg.evals;
-              avgDepthReported = msg.avgDepth || avgDepthReported;
-              workersReported = msg.workers || workersReported;
+    // PRIMARY ENGINE PATH (Local/VPS Server): Multi-Core Server Stockfish 19 Full (95MB NNUE) Pool (8 parallel workers!)
+    if (!serverPoolUnavailable) {
+      try {
+        const resp = await fetch('/api/diamond-eval-game', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fens, terminalFlags, engineId: resolvedEngineId, strengthId }),
+          signal: fetchAbort.signal,
+        });
+        if (resp.status === 501 || resp.status === 404) {
+          serverPoolUnavailable = true;
+        } else if (resp.ok && resp.body) {
+          const reader = resp.body.getReader();
+          const dec = new TextDecoder('utf-8');
+          let textBuf = '';
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done || ctrl.aborted) break;
+            textBuf += dec.decode(value, { stream: true });
+            let nl;
+            while ((nl = textBuf.indexOf('\n')) !== -1) {
+              const raw = textBuf.slice(0, nl).trim();
+              textBuf = textBuf.slice(nl + 1);
+              if (!raw) continue;
+              const msg = JSON.parse(raw);
+              if (msg.type === 'booting' && onProgress) {
+                workersReported = msg.workers || 8;
+                onProgress({
+                  done: 0, total: positions.length, ply: 0,
+                  engineName: `${resolvedEngineId === 'sf19_full' ? 'Stockfish 19 Full 95MB' : 'Stockfish 19 Lite'} (${workersReported} luồng)`,
+                  workers: workersReported, avgDepth: 0, stage: 'booting',
+                });
+              } else if (msg.type === 'progress' && onProgress) {
+                workersReported = msg.workers || workersReported;
+                avgDepthReported = msg.avgDepth || avgDepthReported;
+                onProgress({
+                  done: msg.done, total: msg.total, ply: msg.done,
+                  engineName: `${resolvedEngineId === 'sf19_full' ? 'Stockfish 19 Full 95MB' : 'Stockfish 19 Lite'} (${workersReported} luồng · avg d${avgDepthReported})`,
+                  workers: workersReported, avgDepth: avgDepthReported, stage: 'sf19',
+                });
+              } else if (msg.type === 'done') {
+                evals = msg.evals;
+                avgDepthReported = msg.avgDepth || avgDepthReported;
+                workersReported = msg.workers || workersReported;
+              }
             }
           }
         }
-      }
-    } catch (poolErr) {
-      if (ctrl.aborted) return null;
-      console.warn('[DiamondPool fallback to browser worker]:', poolErr);
-    }
-
-    if (ctrl.aborted) return null;
-
-    // Browser Web Worker review path (used seamlessly on Vercel HTTPS with Multi-Threaded Stockfish 19 Full 95MB!)
-    if (!evals || evals.length !== positions.length) {
-      const nodeBudgets = { fast: 40000, standard: 80000, deep: 180000, maximum: 400000 };
-      const targetNodes = nodeBudgets[strengthId] || 80000;
-      let reuseLive = Boolean(liveWorker && liveWorker.engineId === resolvedEngineId);
-      let reviewEngineUsed = resolvedEngineId;
-      let w = reuseLive ? liveWorker : new UCIWorker(resolvedEngineId);
-      if (reuseLive) {
-        stopLiveAnalysis();
-        await waitStop(w);
-      } else {
-        ctrl.worker = w;
-        if (onProgress) onProgress({ done: 0, total: positions.length, ply: 0, engineName: spec.shortName, stage: 'booting' });
-        try {
-          await w.init();
-        } catch {
-          // Graceful fallback to Stockfish 19 Lite (1.6MB) if 95MB engine unavailable
-          w.terminate();
-          reviewEngineUsed = 'sf19_lite';
-          w = new UCIWorker('sf19_lite');
-          ctrl.worker = w;
-          await w.init();
-        }
-      }
-      if (ctrl.aborted) return null;
-      workersReported = (reviewEngineUsed === 'sf19_full' && HAS_MULTI_THREAD) ? LIVE_THREADS : 1;
-      evals = new Array(positions.length);
-      let dSum = 0, dCnt = 0;
-      for (let i = 0; i < positions.length; i++) {
+      } catch (poolErr) {
         if (ctrl.aborted) return null;
-        if (terminalFlags[i]) {
-          evals[i] = terminalFlags[i];
-        } else {
-          const isKnownBookPos = bookFlags && i < totalPlies && bookFlags[i] && i < 4;
-          const nLimit = isKnownBookPos ? Math.min(20000, targetNodes) : targetNodes;
-          evals[i] = await evalOnePosition(w, fens[i], { nodes: nLimit, maxMs: strength.maxMs, multiPv: 2 });
-          if (evals[i].top?.depth) { dSum += evals[i].top.depth; dCnt++; }
-        }
-        avgDepthReported = dCnt ? Number((dSum / dCnt).toFixed(1)) : 0;
-        if (onProgress) {
-          onProgress({
-            done: i + 1, total: positions.length, ply: i,
-            engineName: `${ENGINES[reviewEngineUsed].shortName}${avgDepthReported ? ` · avg d${avgDepthReported}` : ''}`,
-            workers: workersReported, avgDepth: avgDepthReported, stage: 'sf19',
-          });
-        }
-      }
-      if (!reuseLive) {
-        // Keep the warm worker for live analysis instead of discarding compiled 95MB WASM!
-        if (!liveWorker) liveWorker = w;
-        else w.terminate();
-        ctrl.worker = null;
+        console.warn('[DiamondPool fallback to parallel browser pool]:', poolErr);
       }
     }
 
     if (ctrl.aborted) return null;
 
-    const engineBadgeLabel = resolvedEngineId === 'sf19_full'
-      ? `Stockfish 19 Full 95MB${avgDepthReported ? ` (${workersReported}T · avg d${avgDepthReported})` : ''}`
-      : `${spec.shortName}${avgDepthReported ? ` (avg d${avgDepthReported})` : ''}`;
+    // CLOUD / VERCEL BROWSER PATH: Parallel Multi-Worker Stockfish 19 Pool (up to 6 concurrent Web Workers — ~4-7s for 115 plies!)
+    if (!evals || evals.length !== positions.length) {
+      usedBrowserParallelPool = true;
+      ctrl.usingPool = true;
+      const poolSize = Math.min(getBrowserPoolSize(), Math.max(1, positions.length));
+      const nodeBudgets = { fast: 35000, standard: 65000, deep: 160000, maximum: 360000 };
+      const maxMsBudgets = { fast: 700, standard: 1300, deep: 2400, maximum: 4200 };
+      const targetNodes = nodeBudgets[strengthId] || 65000;
+      const posMaxMs = maxMsBudgets[strengthId] || 1300;
+      workersReported = poolSize;
+
+      if (onProgress) {
+        onProgress({
+          done: 0, total: positions.length, ply: 0,
+          engineName: `Stockfish 19 Parallel (${poolSize} luồng)`,
+          workers: poolSize, avgDepth: 0, stage: 'booting',
+        });
+      }
+
+      const workers = await ensureBrowserReviewPool(poolSize, ctrl);
+      if (ctrl.aborted || !workers.length) return null;
+
+      evals = new Array(positions.length);
+      let nextIdx = 0;
+      let doneCount = 0;
+      let dSum = 0;
+      let dCnt = 0;
+      let lastReportAt = 0;
+
+      const reportProgress = (force = false) => {
+        if (!onProgress || ctrl.aborted) return;
+        const now = performance.now();
+        if (!force && now - lastReportAt < 70 && doneCount < positions.length) return;
+        lastReportAt = now;
+        avgDepthReported = dCnt ? Number((dSum / dCnt).toFixed(1)) : 0;
+        onProgress({
+          done: doneCount,
+          total: positions.length,
+          ply: doneCount,
+          engineName: `Stockfish 19 Parallel (${poolSize} luồng${avgDepthReported ? ` · avg d${avgDepthReported}` : ''})`,
+          workers: poolSize,
+          avgDepth: avgDepthReported,
+          stage: 'sf19',
+        });
+      };
+
+      const runSlot = async (w) => {
+        while (!ctrl.aborted) {
+          const i = nextIdx++;
+          if (i >= positions.length) break;
+          if (terminalFlags[i]) {
+            evals[i] = terminalFlags[i];
+          } else {
+            const nLimit = i < 3 ? Math.min(20000, targetNodes) : targetNodes;
+            evals[i] = await evalOnePosition(w, fens[i], { nodes: nLimit, maxMs: posMaxMs, multiPv: 2, ctrl });
+            if (evals[i]?.top?.depth) { dSum += evals[i].top.depth; dCnt++; }
+          }
+          doneCount++;
+          reportProgress(doneCount === positions.length);
+        }
+      };
+
+      await Promise.all(workers.map(w => runSlot(w)));
+      ctrl.usingPool = false;
+      if (ctrl.aborted) return null;
+      avgDepthReported = dCnt ? Number((dSum / dCnt).toFixed(1)) : 0;
+    }
+
+    if (ctrl.aborted) return null;
+
+    const bookResp = await bookPromise;
+    const bookFlags = bookResp?.bookFlags || null;
+    const deepestOpening = bookResp?.deepestOpening || null;
+
+    const engineBadgeLabel = usedBrowserParallelPool
+      ? `Stockfish 19 Parallel (${workersReported}T${avgDepthReported ? ` · avg d${avgDepthReported}` : ''})`
+      : (resolvedEngineId === 'sf19_full'
+        ? `Stockfish 19 Full 95MB${avgDepthReported ? ` (${workersReported}T · avg d${avgDepthReported})` : ''}`
+        : `${spec.shortName}${avgDepthReported ? ` (avg d${avgDepthReported})` : ''}`);
 
     // ==================== PRIMARY PATH: CHESS.COM OFFICIAL C++/WASM CEE (CAPS2 EXACT!) ====================
     if (window.CEEClient) {

@@ -1,5 +1,5 @@
 // Lightweight PWA Service Worker (enables "Install App" / Add to Home Screen cleanly without breaking WASM/API streams)
-const CACHE_NAME = 'cc-diamond-v1';
+const CACHE_NAME = 'learnchezz-v2';
 const STATIC_ASSETS = ['/', '/app/styles.css', '/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (event) => {

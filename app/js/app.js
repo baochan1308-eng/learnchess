@@ -225,7 +225,7 @@
     if (route === 'openings') renderOpenings(params);
     else if (route === 'middlegame') renderDrillWorkspace('middlegame', params.index || 0);
     else if (route === 'endgame') renderDrillWorkspace('endgame', params.index || 0);
-    else if (route === 'analysis') renderAnalysis(params.game || state.featuredGame, { autoReview: !!params.autoReview, initialTab: params.initialTab || 'analysis' });
+    else if (route === 'analysis') renderAnalysis(params.game || state.featuredGame, { autoReview: !!params.autoReview, initialTab: params.initialTab || 'analysis', flipped: !!params.flipped });
   }
 
   // =========================================================================================
@@ -336,14 +336,20 @@
     state.activeBoard = board;
 
     function updateEvalBar(scoreCp, mate, wdl) {
+      const wrap = document.getElementById('op-eval-wrap');
       const fill = document.getElementById('op-eval-fill');
-      if (!fill) return;
+      const topLbl = document.getElementById('op-eval-top');
+      const botLbl = document.getElementById('op-eval-bot');
+      if (!fill || !wrap) return;
       const pct = SF.evalToWhiteWinPct(scoreCp, mate, wdl);
       const lbl = SF.formatBarEval(scoreCp, mate);
-      fill.style.height = (board.flipped ? (100 - pct) : pct) + '%';
+      wrap.style.justifyContent = board.flipped ? 'flex-start' : 'flex-end';
+      fill.style.height = pct + '%';
       const wWin = scoreCp >= 0;
-      document.getElementById('op-eval-top').textContent = (board.flipped ? wWin : !wWin) ? lbl : '';
-      document.getElementById('op-eval-bot').textContent = (board.flipped ? !wWin : wWin) ? lbl : '';
+      topLbl.style.color = board.flipped ? '#1d1c1a' : '#f0efe9';
+      botLbl.style.color = board.flipped ? '#f0efe9' : '#1d1c1a';
+      topLbl.textContent = (board.flipped ? wWin : !wWin) ? lbl : '';
+      botLbl.textContent = (board.flipped ? !wWin : wWin) ? lbl : '';
     }
 
     function runLiveSfOnOpening(fen) {
@@ -943,13 +949,19 @@
 
     function updateDrillEvalBar(scoreCp, mate, wdl) {
       const fill = document.getElementById('dr-eval-fill');
+      const topLbl = document.getElementById('dr-eval-top');
+      const botLbl = document.getElementById('dr-eval-bot');
       if (!fill) return;
+      const wrap = fill.parentElement;
       const pct = SF.evalToWhiteWinPct(scoreCp, mate, wdl);
       const lbl = SF.formatBarEval(scoreCp, mate);
-      fill.style.height = (board.flipped ? (100 - pct) : pct) + '%';
+      if (wrap) wrap.style.justifyContent = board.flipped ? 'flex-start' : 'flex-end';
+      fill.style.height = pct + '%';
       const wWin = scoreCp >= 0;
-      document.getElementById('dr-eval-top').textContent = (board.flipped ? wWin : !wWin) ? lbl : '';
-      document.getElementById('dr-eval-bot').textContent = (board.flipped ? !wWin : wWin) ? lbl : '';
+      topLbl.style.color = board.flipped ? '#1d1c1a' : '#f0efe9';
+      botLbl.style.color = board.flipped ? '#f0efe9' : '#1d1c1a';
+      topLbl.textContent = (board.flipped ? wWin : !wWin) ? lbl : '';
+      botLbl.textContent = (board.flipped ? !wWin : wWin) ? lbl : '';
       const chip = document.getElementById('dr-eval-chip');
       if (chip) {
         chip.textContent = SF.formatEval(scoreCp, mate);
@@ -1099,8 +1111,10 @@
   // =========================================================================================
   // MODULE 4: PHÂN TÍCH & XEM LẠI VÁN ĐẤU (STOCKFISH 19 + CHESS.COM CEE WASM — GÓI DIAMOND)
   // =========================================================================================
-  function renderAnalysis(game, { autoReview = false, initialTab = 'analysis' } = {}) {
+  function renderAnalysis(game, { autoReview = false, initialTab = 'analysis', flipped = false } = {}) {
     document.title = 'Phân tích Stockfish 19 - learnchezz';
+    // Silently pre-warm Chess.com CEE WASM worker in background so Game Review starts with 0ms wait
+    setTimeout(() => { window.CEEClient?.ensureWorker?.().catch(() => {}); }, 600);
     const g = game || parsePGN(BRILLIANT_DEMO_PGN);
     const startFen = g.headers?.FEN || START_FEN;
     const positions = [new Chess(startFen)];
@@ -1133,6 +1147,7 @@
     let expandedPvs = new Set();
     let isFavorited = false;
     let latestLiveInfo = null;
+    let lastEvalState = { scoreCp: 0, mate: null, wdl: null };
     let detectedOpening = { c: '—', n: g.tournament?.name || 'Đang nhận diện khai cuộc...' };
 
     const wAvatar = g.headers?.WhiteAvatar || '';
@@ -1162,8 +1177,9 @@
                   <div class="captured-strip" id="an-top-cap"></div>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:4px;">
+              <div style="display:flex;align-items:center;gap:3px;">
                 <div class="clock-box" id="an-top-clock">${clocksAfter.length ? formatClock(clocksAfter[1] ?? clocksAfter[0]) : '10:00'}</div>
+                <button class="board-top-gear" id="btn-board-flip" title="Lật bàn cờ (F)">⇅</button>
                 <button class="board-top-gear" id="btn-board-gear" title="Các tùy chỉnh (Stockfish 19 / Giao diện / Bàn cờ)">⚙️</button>
               </div>
             </div>
@@ -1190,6 +1206,7 @@
     const board = new BoardUI.Board(document.getElementById('an-board'), {
       chess: positions[curPly].clone(),
       theme: state.theme,
+      flipped,
       onMove(mv) {
         playMoveSound(mv);
         if (retryMode) {
@@ -1226,6 +1243,14 @@
     });
     state.activeBoard = board;
 
+    function flipBoardAndSync() {
+      board.flip();
+      updateBoardStrips(board.chess);
+      updateEvalBarUI(lastEvalState.scoreCp, lastEvalState.mate, lastEvalState.wdl);
+      const mr = (reviewResult && curPly > 0) ? reviewResult.moves[curPly - 1] : null;
+      applyReviewBoardMarkings(mr);
+    }
+
     function openSettingsAndSync() {
       openDiamondEngineSettingsModal(() => {
         const eb = document.getElementById('an-eval-bar-wrap');
@@ -1234,6 +1259,7 @@
         gotoPly(curPly);
       });
     }
+    document.getElementById('btn-board-flip').onclick = flipBoardAndSync;
     document.getElementById('btn-board-gear').onclick = openSettingsAndSync;
 
     function lookupOpeningForGame() {
@@ -1286,14 +1312,21 @@
     }
 
     function updateEvalBarUI(scoreCp, mate, wdl) {
+      lastEvalState = { scoreCp, mate, wdl };
+      const wrap = document.getElementById('an-eval-bar-wrap');
       const fill = document.getElementById('an-eval-fill');
-      if (!fill) return;
+      const topLbl = document.getElementById('an-eval-top');
+      const botLbl = document.getElementById('an-eval-bot');
+      if (!fill || !wrap) return;
       const pct = SF.evalToWhiteWinPct(scoreCp, mate, wdl);
       const lbl = SF.formatBarEval(scoreCp, mate);
-      fill.style.height = (board.flipped ? (100 - pct) : pct) + '%';
+      wrap.style.justifyContent = board.flipped ? 'flex-start' : 'flex-end';
+      fill.style.height = pct + '%';
       const whiteWinning = scoreCp >= 0;
-      document.getElementById('an-eval-top').textContent = (board.flipped ? whiteWinning : !whiteWinning) ? lbl : '';
-      document.getElementById('an-eval-bot').textContent = (board.flipped ? !whiteWinning : whiteWinning) ? lbl : '';
+      topLbl.style.color = board.flipped ? '#1d1c1a' : '#f0efe9';
+      botLbl.style.color = board.flipped ? '#f0efe9' : '#1d1c1a';
+      topLbl.textContent = (board.flipped ? whiteWinning : !whiteWinning) ? lbl : '';
+      botLbl.textContent = (board.flipped ? !whiteWinning : whiteWinning) ? lbl : '';
     }
 
     function renderPvLinesHtml(lines) {
@@ -1519,6 +1552,7 @@
             <button class="gr-icon-btn ${isFavorited ? 'fav-on' : ''}" id="gr-btn-fav" title="Lưu ván đấu yêu thích">${isFavorited ? '♥' : '♡'}</button>
             <div class="gr-header-title">${REVIEW_STAR_SVG}<span>Xem lại ván đấu</span></div>
             <div style="display:flex;align-items:center;gap:2px;">
+              <button class="gr-icon-btn" id="gr-btn-flip" title="Lật bàn cờ (F)">⇅</button>
               <button class="gr-icon-btn" id="gr-btn-sound" title="Bật/tắt âm thanh">${soundIco}</button>
               <button class="gr-icon-btn" id="gr-btn-to-analysis" title="Chuyển sang Phân tích tự do (Stockfish 19)">🔍</button>
             </div>
@@ -1735,10 +1769,10 @@
 
           <div class="gr-bottom-cta">
             <div class="gr-walk-nav">
-              <button class="btn-dark" id="gr-nav-first" title="Nước đầu">⏮</button>
-              <button class="btn-dark" id="gr-nav-prev" title="Lùi">◀</button>
+              <button class="btn-dark icon-only" id="gr-nav-first" title="Nước đầu">⏮</button>
+              <button class="btn-dark icon-only" id="gr-nav-prev" title="Lùi">◀</button>
               <button class="btn-dark" id="gr-nav-summary" style="font-size:12.5px;">📊 Tóm tắt</button>
-              <button class="btn-green" id="gr-nav-next" style="font-size:15px;">${curPly < positions.length - 1 ? 'Tiếp theo ▶' : 'Hoàn tất ✓'}</button>
+              <button class="btn-green" id="gr-nav-next" style="font-size:14.5px;">${curPly < positions.length - 1 ? 'Tiếp theo ▶' : 'Hoàn tất ✓'}</button>
             </div>
           </div>
         `;
@@ -1867,6 +1901,7 @@
         if (isFavorited) saveCurrentGame();
         renderRightPanel();
       });
+      document.getElementById('gr-btn-flip')?.addEventListener('click', flipBoardAndSync);
       document.getElementById('gr-btn-sound')?.addEventListener('click', () => {
         const next = !Sound.isEnabled();
         Sound.setEnabled(next);
@@ -2015,21 +2050,23 @@
         });
 
       } else if (activeTab === 'games') {
+        const lastCcUser = localStorage.getItem('cc_last_user') || '';
         container.innerHTML = `
           <div class="review-pad" style="gap:10px;">
             <div style="font-size:12.5px;font-weight:800;color:var(--green);">🔗 Tải ván đấu trực tiếp bằng Link / ID Chess.com</div>
             <div style="display:flex;gap:6px;">
               <input id="inp-cc-gameid" placeholder="Dán link chess.com/game/live/... hoặc ID ván..." style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
-              <button class="btn-green" id="btn-fetch-cc-game" style="padding:7px 12px;font-size:12.5px;">Xem lại</button>
+              <button class="btn-green" id="btn-fetch-cc-game" style="padding:7px 12px;font-size:12.5px;white-space:nowrap;">Xem lại</button>
             </div>
             <div id="cc-gameid-status" style="font-size:12px;"></div>
 
             <div style="font-size:12.5px;font-weight:800;color:var(--diamond-blue);">📥 Tải các ván gần đây của tài khoản Chess.com</div>
             <div style="display:flex;gap:6px;">
-              <input id="inp-cc-user" placeholder="Username Chess.com (vd: Hikaru, MagnusCarlsen...)" style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
-              <button class="btn-dark" id="btn-fetch-cc-user" style="padding:7px 12px;font-size:12.5px;">Tải</button>
+              <input id="inp-cc-user" value="${lastCcUser.replace(/"/g, '&quot;')}" placeholder="Username Chess.com (vd: Hikaru, MagnusCarlsen...)" style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
+              <button class="btn-dark" id="btn-fetch-cc-user" style="padding:7px 12px;font-size:12.5px;white-space:nowrap;">Tải</button>
             </div>
-            <div id="cc-fetched-list" style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;"></div>
+            <div id="cc-user-status" style="font-size:11.5px;color:var(--text-secondary);"></div>
+            <div id="cc-fetched-list" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;"></div>
 
             <div style="font-size:12.5px;font-weight:800;color:var(--gold);margin-top:2px;">⚡ Ván mẫu nổi tiếng</div>
             <button class="btn-dark" id="btn-games-opera" style="justify-content:flex-start;color:#26c2a3;font-size:12.5px;">!! Opera Game — Paul Morphy (3 nước Thiên tài)</button>
@@ -2044,36 +2081,70 @@
           </div>
         `;
         document.getElementById('btn-games-opera').onclick = () => navigate('analysis', { game: parsePGN(BRILLIANT_DEMO_PGN), autoReview: true, initialTab: 'review' });
-        document.getElementById('btn-fetch-cc-game').onclick = async () => {
+        const doFetchGameId = async () => {
           const val = document.getElementById('inp-cc-gameid').value.trim();
           const st = document.getElementById('cc-gameid-status');
+          const btn = document.getElementById('btn-fetch-cc-game');
           if (!val) return;
-          st.innerHTML = '<span style="color:var(--text-secondary);">Đang tải ván đấu từ Chess.com...</span>';
+          btn.disabled = true;
+          st.innerHTML = '<span style="color:var(--text-secondary);">⚡ Đang tải ván đấu từ Chess.com...</span>';
           try {
             const resp = await (await fetch('/api/chesscom-live-game?id=' + encodeURIComponent(val))).json();
-            if (resp.error) { st.innerHTML = `<span style="color:var(--danger);">${resp.error}</span>`; return; }
+            if (resp.error) { st.innerHTML = `<span style="color:var(--danger);">${resp.error}</span>`; btn.disabled = false; return; }
             navigate('analysis', { game: hydrateLiveGame(resp), autoReview: true, initialTab: 'review' });
-          } catch (e) { st.innerHTML = `<span style="color:var(--danger);">Lỗi: ${e.message}</span>`; }
+          } catch (e) { st.innerHTML = `<span style="color:var(--danger);">Lỗi: ${e.message}</span>`; btn.disabled = false; }
         };
-        document.getElementById('btn-fetch-cc-user').onclick = async () => {
+        document.getElementById('btn-fetch-cc-game').onclick = doFetchGameId;
+        document.getElementById('inp-cc-gameid').onkeydown = (e) => { if (e.key === 'Enter') doFetchGameId(); };
+
+        const doFetchUserGames = async () => {
           const u = document.getElementById('inp-cc-user').value.trim();
           const box = document.getElementById('cc-fetched-list');
+          const ust = document.getElementById('cc-user-status');
+          const btn = document.getElementById('btn-fetch-cc-user');
           if (!u) return;
-          box.innerHTML = '<div style="font-size:12px;color:var(--text-secondary);">Đang tải từ api.chess.com...</div>';
+          localStorage.setItem('cc_last_user', u);
+          btn.disabled = true;
+          const t0 = performance.now();
+          ust.innerHTML = '⚡ Đang quét nhanh từ api.chess.com...';
+          box.innerHTML = '';
           try {
             const resp = await (await fetch('/api/chesscom-player-games?username=' + encodeURIComponent(u))).json();
-            if (resp.error) { box.innerHTML = `<div style="color:var(--danger);font-size:12px;">${resp.error}</div>`; return; }
-            box.innerHTML = (resp.games || []).slice(0, 15).map((fg, idx) => `
-              <div class="var-item" data-fg-idx="${idx}" style="padding:7px 10px;">
-                <b style="font-size:12px;">${fg.white.username} (${fg.white.rating}) vs ${fg.black.username} (${fg.black.rating})</b>
-                <div style="font-size:11px;color:var(--text-muted);">${fg.time_class.toUpperCase()} · ${fg.white.result}/${fg.black.result}</div>
-              </div>
-            `).join('') || '<div style="font-size:12px;color:var(--text-muted);">Không có ván công khai.</div>';
+            btn.disabled = false;
+            if (resp.error) { ust.innerHTML = `<span style="color:var(--danger);">${resp.error}</span>`; return; }
+            const games = resp.games || [];
+            const sec = ((performance.now() - t0) / 1000).toFixed(2);
+            ust.innerHTML = games.length
+              ? `⚡ Đã tải <b>${games.length}</b> ván gần nhất của <b>${u}</b> trong <b>${sec}s</b>`
+              : `<span style="color:var(--text-muted);">Không có ván công khai (${sec}s).</span>`;
+            const uLow = u.toLowerCase();
+            box.innerHTML = games.slice(0, 20).map((fg, idx) => {
+              const userIsBlack = (fg.black?.username || '').toLowerCase() === uLow;
+              const myRes = userIsBlack ? fg.black?.result : fg.white?.result;
+              const badgeColor = myRes === 'win' ? '#81b64c' : (['agreed','stalemate','repetition','insufficient','timevsinsufficient','50move'].includes(myRes) ? '#9ca3af' : '#e05a47');
+              const badgeTxt = myRes === 'win' ? 'Thắng' : (badgeColor === '#9ca3af' ? 'Hòa' : 'Thua');
+              const dt = fg.end_time ? new Date(fg.end_time * 1000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : '';
+              return `
+                <div class="var-item" data-fg-idx="${idx}" style="padding:7px 10px;">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <b style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fg.white.username} (${fg.white.rating}) vs ${fg.black.username} (${fg.black.rating})</b>
+                    <span style="font-size:10.5px;font-weight:800;color:${badgeColor};white-space:nowrap;">${badgeTxt}</span>
+                  </div>
+                  <div style="font-size:11px;color:var(--text-muted);">${(fg.time_class || 'live').toUpperCase()} · ${userIsBlack ? '♚ Đen' : '♔ Trắng'}${dt ? ` · ${dt}` : ''}</div>
+                </div>
+              `;
+            }).join('');
             box.querySelectorAll('[data-fg-idx]').forEach(el => {
-              el.onclick = () => navigate('analysis', { game: convertArchiveGame(resp.games[Number(el.dataset.fgIdx)]), autoReview: true, initialTab: 'review' });
+              el.onclick = () => {
+                const fg = games[Number(el.dataset.fgIdx)];
+                const isBlk = (fg.black?.username || '').toLowerCase() === uLow;
+                navigate('analysis', { game: convertArchiveGame(fg), autoReview: true, initialTab: 'review', flipped: isBlk });
+              };
             });
-          } catch (e) { box.innerHTML = `<div style="color:var(--danger);font-size:12px;">Lỗi: ${e.message}</div>`; }
+          } catch (e) { btn.disabled = false; ust.innerHTML = `<span style="color:var(--danger);">Lỗi: ${e.message}</span>`; }
         };
+        document.getElementById('btn-fetch-cc-user').onclick = doFetchUserGames;
+        document.getElementById('inp-cc-user').onkeydown = (e) => { if (e.key === 'Enter') doFetchUserGames(); };
         container.querySelectorAll('[data-mg-idx]').forEach(el => {
           el.onclick = () => navigate('analysis', { game: convertArchiveGame(state.magnusGames[Number(el.dataset.mgIdx)]), autoReview: true, initialTab: 'review' });
         });
@@ -2176,7 +2247,7 @@
           <button class="btn-dark" id="m-close">Đóng</button>
         </div>
       `);
-      document.getElementById('m-flip').onclick = () => { board.flip(); updateBoardStrips(board.chess); closeModal(); };
+      document.getElementById('m-flip').onclick = () => { flipBoardAndSync(); closeModal(); };
       document.getElementById('m-copy-fen').onclick = () => { navigator.clipboard?.writeText(board.chess.fen()); closeModal(); };
       document.getElementById('m-copy-tcn').onclick = () => { navigator.clipboard?.writeText(g.moveList || ''); closeModal(); };
       document.getElementById('m-close').onclick = closeModal;
@@ -2211,7 +2282,7 @@
       else if (e.key === 'ArrowRight') { e.preventDefault(); gotoPly(curPly + 1); }
       else if (e.key === 'Home' || e.key === 'ArrowUp') { e.preventDefault(); gotoPly(0); }
       else if (e.key === 'End' || e.key === 'ArrowDown') { e.preventDefault(); gotoPly(positions.length - 1); }
-      else if (e.key.toLowerCase() === 'f') { board.flip(); updateBoardStrips(board.chess); }
+      else if (e.key.toLowerCase() === 'f') { flipBoardAndSync(); }
     };
     window.addEventListener('keydown', state.activeKeyHandler);
 

@@ -991,19 +991,24 @@ html, body {
 }
 .pv-num { color: var(--text-muted); font-weight: 600; margin-right: 1px; }
 
-/* Board Top-Right Quick Gear Button */
+/* Board Top-Right Quick Action Buttons (Flip + Gear) */
 .board-top-gear {
   background: transparent;
   border: none;
   color: #b9babd;
   cursor: pointer;
-  font-size: 17px;
-  padding: 4px 6px;
+  font-size: 16px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border-radius: 6px;
-  margin-left: 4px;
   transition: color 0.14s, background 0.14s;
+  flex-shrink: 0;
 }
-.board-top-gear:hover { color: #fff; background: rgba(255,255,255,0.1); }
+.board-top-gear:hover { color: #fff; background: rgba(255,255,255,0.12); }
 
 /* Variation Branch Banner */
 .an-var-banner {
@@ -1245,19 +1250,20 @@ html, body {
 }
 .gr-walk-btn {
   flex: 1;
-  min-width: 120px;
+  min-width: 0;
   background: rgba(255,255,255,0.08);
   border: 1px solid rgba(255,255,255,0.12);
   color: #fff;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   padding: 8px 10px;
   border-radius: 7px;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
+  white-space: nowrap;
 }
 .gr-walk-btn:hover { background: rgba(255,255,255,0.15); }
 .gr-walk-btn.active { background: rgba(129,182,76,0.22); border-color: var(--green); color: #b9eb85; }
@@ -1265,14 +1271,24 @@ html, body {
 
 .gr-walk-nav {
   display: grid;
-  grid-template-columns: 44px 52px 84px 1fr;
+  grid-template-columns: 40px 42px auto 1fr;
   gap: 6px;
+  align-items: stretch;
 }
 .gr-walk-nav button {
-  padding: 10px 6px;
+  padding: 10px 10px;
   border-radius: 8px;
   font-weight: 800;
   cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+.gr-walk-nav button.icon-only {
+  padding: 10px 0;
 }
 
 .player-ava img {

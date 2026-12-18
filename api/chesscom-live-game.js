@@ -1,22 +1,38 @@
 'use strict';
 
 const https = require('https');
+const zlib = require('zlib');
 const { decodeTCN, moveToUCI } = require('../reconstructed/tcn');
+
+const keepAliveAgent = new https.Agent({ keepAlive: true, maxSockets: 16 });
 
 function fetchHttpsJson(targetUrl) {
   return new Promise((resolve, reject) => {
     const req = https.get(targetUrl, {
-      headers: { 'User-Agent': 'ChessCom-Local-Diamond-Review/1.0', 'Accept': 'application/json' },
+      agent: keepAliveAgent,
+      headers: {
+        'User-Agent': 'learnchezz-chesscom-review/1.0',
+        'Accept': 'application/json',
+        'Accept-Encoding': 'gzip, deflate',
+      },
     }, (resp) => {
       if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
         resp.resume();
         return fetchHttpsJson(resp.headers.location).then(resolve, reject);
       }
-      let body = '';
-      resp.on('data', chunk => { body += chunk; });
+      const chunks = [];
+      resp.on('data', chunk => { chunks.push(chunk); });
       resp.on('end', () => {
         if (resp.statusCode !== 200) return reject(new Error(`HTTP ${resp.statusCode}`));
-        try { resolve(JSON.parse(body)); } catch (e) { reject(e); }
+        try {
+          let buf = Buffer.concat(chunks);
+          const enc = (resp.headers['content-encoding'] || '').toLowerCase();
+          if (enc === 'gzip') buf = zlib.gunzipSync(buf);
+          else if (enc === 'deflate') buf = zlib.inflateSync(buf);
+          resolve(JSON.parse(buf.toString('utf8')));
+        } catch (e) {
+          reject(e);
+        }
       });
     });
     req.on('error', reject);
@@ -40,6 +56,7 @@ module.exports = async (req, res) => {
     const wPlayer = players.bottom?.color === 'white' ? players.bottom : players.top;
     const bPlayer = players.bottom?.color === 'black' ? players.bottom : players.top;
 
+    res.setHeader('Cache-Control', 'public, s-maxage=3600, max-age=300');
     res.status(200).end(JSON.stringify({
       id: g.id || gameId,
       headers: {
