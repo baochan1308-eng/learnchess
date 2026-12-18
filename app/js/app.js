@@ -1437,6 +1437,131 @@
       return br.moves.slice(0, activeVar.step);
     }
 
+    const varEvalCache = new Map(); // fen -> { bestUci, lines, top, second }
+    const varBookCache = new Map(); // fen -> opening | null
+
+    function renderVarCoachSpeechInner(vm) {
+      const mr = vm.review;
+      const evalTxt = latestLiveInfo?.top
+        ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate)
+        : (mr ? mr.evalAfterText : '...');
+      const evalCp = latestLiveInfo?.top ? latestLiveInfo.top.scoreCp : (mr ? mr.evalAfterCp : 0);
+      if (!mr) {
+        return `
+          <div class="gr-speech-head" style="color:#4a5568;">
+            <span>🔀 Nhánh khác: ${vm.moveNum}${vm.side === 'b' ? '...' : '.'} ${SF.sanToFigurineHtml(vm.san, vm.side)}</span>
+            <span class="eval-chip ${evalCp >= 0 ? 'white' : 'black'}" id="gr-var-eval" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${evalTxt}</span>
+          </div>
+          <div class="gr-speech-sub">Stockfish 19 đang đánh giá nước đi khác này...</div>
+        `;
+      }
+      const headerTxt = `${vm.moveNum}${vm.side === 'b' ? '...' : '.'} ${SF.sanToFigurineHtml(vm.san, vm.side)} là ${mr.cls.label}`;
+      return `
+        <div class="gr-speech-head" style="color:${mr.cls.color};">
+          ${SF.renderClassIconSvg(mr.cls.key, 19)}
+          <span>${headerTxt}</span>
+          <span class="eval-chip ${evalCp >= 0 ? 'white' : 'black'}" id="gr-var-eval" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${evalTxt}</span>
+        </div>
+        <div class="gr-speech-sub">${mr.explanation}</div>
+        ${mr.bestSan && mr.bestSan !== mr.san && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) ? `
+          <div style="font-size:11.5px;color:#45753c;font-weight:800;margin-top:2px;">★ Tốt nhất: ${SF.sanToFigurineHtml(mr.bestSan, mr.side)} ${mr.bestPvFig ? `<span style="font-weight:600;color:#555;">(${mr.bestPvFig})</span>` : ''}</div>
+        ` : ''}
+      `;
+    }
+
+    function applyVariationBadgeToBoard(vm) {
+      const mr = vm?.review;
+      if (mr && state.sfSettings.showBadges) {
+        board.setMoveBadge({ sq: vm.to, key: mr.cls.key, glyph: mr.cls.glyph, color: mr.cls.color, bg: mr.cls.bg });
+      } else {
+        board.setMoveBadge(null);
+      }
+    }
+
+    async function evaluateVariationMove(vm, prevClsKey = null) {
+      if (!vm || vm.evalStatus === 'pending' || vm.evalStatus === 'done') return;
+      vm.evalStatus = 'pending';
+
+      const getCachedEval = async (fen, isTerminal = false) => {
+        if (isTerminal) {
+          const pos = new Chess(fen);
+          const st = pos.status();
+          const mateScore = st.winner === 'draw' ? 0 : (st.winner === 'w' ? 30000 : -30000);
+          return {
+            bestUci: null, lines: [],
+            top: { scoreCp: mateScore, mate: st.winner === 'draw' ? null : 0, wdl: st.winner === 'draw' ? [0,1000,0] : (st.winner === 'w' ? [1000,0,0] : [0,0,1000]), pv: [] },
+            second: null,
+          };
+        }
+        if (varEvalCache.has(fen)) return varEvalCache.get(fen);
+        const ev = await SF.evalPositionQuick(fen, { nodes: 45000, maxMs: 1800, multiPv: 2 });
+        varEvalCache.set(fen, ev);
+        return ev;
+      };
+
+      const checkEcoBook = async (fen, plyIndex) => {
+        if (plyIndex >= 16) return null;
+        if (varBookCache.has(fen)) return varBookCache.get(fen);
+        try {
+          const d = await fetch('/api/eco/lookup?fen=' + encodeURIComponent(fen)).then(r => r.json());
+          const found = d?.found || null;
+          varBookCache.set(fen, found);
+          return found;
+        } catch {
+          return null;
+        }
+      };
+
+      try {
+        const posBefore = new Chess(vm.prevFen);
+        const posAfter = new Chess(vm.fen);
+        const mvApplied = posBefore.clone().move({ from: vm.from, to: vm.to, promotion: vm.promotion });
+        if (!mvApplied) { vm.evalStatus = 'idle'; return; }
+
+        const stAfter = posAfter.status();
+        const [beforeEv, afterEv, openingHit] = await Promise.all([
+          getCachedEval(vm.prevFen, false),
+          getCachedEval(vm.fen, stAfter.over),
+          checkEcoBook(vm.fen, vm.plyIndex),
+        ]);
+
+        const mr = SF.classifySingleMove({
+          posBefore,
+          posAfter,
+          mv: mvApplied,
+          beforeEv,
+          afterEv,
+          isBook: Boolean(openingHit),
+          opening: openingHit,
+          plyIndex: vm.plyIndex,
+          prevClsKey,
+          engineName: 'Stockfish 19',
+        });
+
+        vm.review = mr;
+        vm.evalStatus = 'done';
+
+        // Refresh the specific variation chip icon & color in place (even if user already moved on)
+        const chipEl = document.querySelector(`.an-var-chip[data-var-anchor="${vm.anchorPly}"][data-var-bi="${vm.branchIdx}"][data-var-step="${vm.step}"]`);
+        if (chipEl) {
+          const colStyle = ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(mr.cls.key)
+            ? `color:${mr.cls.textCol};`
+            : '';
+          chipEl.innerHTML = `${SF.renderClassIconSvg(mr.cls.key, 15)}<span style="${colStyle}">${SF.sanToFigurineHtml(vm.san, vm.side)}</span>`;
+        }
+
+        // If this variation move is still the active board position, show its badge & Coach evaluation live!
+        if (getActiveVarMove() === vm) {
+          applyVariationBadgeToBoard(vm);
+          const grSp = document.getElementById('gr-coach-speech');
+          if (grSp) grSp.innerHTML = renderVarCoachSpeechInner(vm);
+          if (panelMode === 'analysis' && activeTab === 'analysis') renderAnalysisSubTab();
+        }
+      } catch {
+        vm.evalStatus = 'idle';
+      }
+    }
+
     function addOrAdvanceVariationMove(mv, prevBoardFen) {
       const side = mv.color || (board.chess.turn === 'w' ? 'b' : 'w');
       const prevMoveNum = new Chess(prevBoardFen).fullmove;
@@ -1445,21 +1570,36 @@
         uci: mv.uci,
         from: mv.from,
         to: mv.to,
+        promotion: mv.promotion || '',
         side,
         moveNum: prevMoveNum,
+        prevFen: prevBoardFen,
         fen: board.chess.fen(),
+        plyIndex: 0,
+        anchorPly: curPly,
+        branchIdx: 0,
+        step: 1,
+        evalStatus: 'idle',
+        review: null,
       };
 
       // 1. If already inside a variation branch, append / continue along that branch
       if (isInVariation()) {
         const br = getActiveBranch();
+        const prevVm = getActiveVarMove();
         const nextExisting = br.moves[activeVar.step];
         if (nextExisting && nextExisting.uci === entry.uci) {
           activeVar.step++;
+          if (!nextExisting.review) evaluateVariationMove(nextExisting, prevVm?.review?.cls?.key || null);
         } else {
           br.moves = br.moves.slice(0, activeVar.step);
+          entry.anchorPly = activeVar.anchorPly;
+          entry.branchIdx = activeVar.branchIdx;
+          entry.step = br.moves.length + 1;
+          entry.plyIndex = activeVar.anchorPly + entry.step - 1;
           br.moves.push(entry);
           activeVar.step = br.moves.length;
+          evaluateVariationMove(entry, prevVm?.review?.cls?.key || null);
         }
         return true;
       }
@@ -1472,6 +1612,7 @@
 
       // 3. Diverged from actual game move -> create or reuse variation anchored at curPly
       const anchorPly = curPly;
+      const prevMainClsKey = (reviewResult && anchorPly > 0) ? reviewResult.moves[anchorPly - 1]?.cls?.key : null;
       let list = savedVariations.get(anchorPly);
       if (!list) {
         list = [];
@@ -1480,9 +1621,16 @@
       const existingIdx = list.findIndex(b => b.moves[0]?.uci === entry.uci);
       if (existingIdx !== -1) {
         activeVar = { anchorPly, branchIdx: existingIdx, step: 1 };
+        const ex = list[existingIdx].moves[0];
+        if (ex && !ex.review) evaluateVariationMove(ex, prevMainClsKey);
       } else {
+        entry.anchorPly = anchorPly;
+        entry.branchIdx = list.length;
+        entry.step = 1;
+        entry.plyIndex = anchorPly;
         list.push({ moves: [entry] });
         activeVar = { anchorPly, branchIdx: list.length - 1, step: 1 };
+        evaluateVariationMove(entry, prevMainClsKey);
       }
       return true;
     }
@@ -1494,6 +1642,9 @@
       if (!br || !br.moves.length) { gotoPly(anchorPly); return; }
       const clampedStep = Math.max(1, Math.min(step, br.moves.length));
       const vm = br.moves[clampedStep - 1];
+      const prevClsKey = clampedStep > 1
+        ? br.moves[clampedStep - 2]?.review?.cls?.key
+        : (reviewResult && anchorPly > 0 ? reviewResult.moves[anchorPly - 1]?.cls?.key : null);
       retryMode = null;
       showLineState = null;
       showBestAltMode = false;
@@ -1503,13 +1654,14 @@
       board.lastMove = { from: vm.from, to: vm.to };
       board.selectedSq = null;
       board.legalTargets = [];
-      board.setMoveBadge(null);
+      applyVariationBadgeToBoard(vm);
       board.setCoachArrows([]);
       board.render();
       updateBoardStrips(board.chess);
       if (panelMode === 'review' && reviewSubMode === 'overview') reviewSubMode = 'walkthrough';
       renderRightPanel();
       triggerLiveStockfish(board.chess.fen());
+      if (!vm.review) evaluateVariationMove(vm, prevClsKey);
     }
 
     function stepBackSmart() {
@@ -1621,7 +1773,7 @@
         const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
         if (!enteredVar) return;
         if (panelMode === 'review' && reviewSubMode === 'overview') reviewSubMode = 'walkthrough';
-        board.setMoveBadge(null);
+        applyVariationBadgeToBoard(getActiveVarMove());
         board.setCoachArrows([]);
         updateBoardStrips(board.chess);
         renderRightPanel();
@@ -1757,7 +1909,7 @@
             const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
             if (!enteredVar) return;
             board.lastMove = { from: mv.from, to: mv.to };
-            board.setMoveBadge(null);
+            applyVariationBadgeToBoard(getActiveVarMove());
             board.setCoachArrows([]);
             board.render();
             playMoveSound(mv);
@@ -2135,13 +2287,7 @@
           <div class="gr-coach-row">
             <div class="gr-coach-avatar">${COACH_AVATAR_SVG}</div>
             <div class="gr-speech-bubble" id="gr-coach-speech">
-              ${activeVm ? `
-                <div class="gr-speech-head" style="color:#4a5568;">
-                  <span>🔀 Nhánh khác: ${activeVm.moveNum}${activeVm.side === 'b' ? '...' : '.'} ${SF.sanToFigurineHtml(activeVm.san, activeVm.side)}</span>
-                  <span class="eval-chip ${(latestLiveInfo?.top?.scoreCp ?? 0) >= 0 ? 'white' : 'black'}" id="gr-var-eval" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : '...'}</span>
-                </div>
-                <div class="gr-speech-sub">Đang thử nước đi khác với ván đấu thực tế. Stockfish 19 đang tính điểm nhánh này.</div>
-              ` : `
+              ${activeVm ? renderVarCoachSpeechInner(activeVm) : `
                 ${mr ? `
                   <div class="gr-speech-head" style="color:${mr.cls.color};">
                     ${SF.renderClassIconSvg(mr.cls.key, 19)}
@@ -2358,7 +2504,12 @@
           const isCur = Boolean(activeVar && activeVar.anchorPly === anchorPly && activeVar.branchIdx === bi && activeVar.step === idx + 1);
           const showNum = (idx === 0 || m.side === 'w');
           const numTxt = showNum ? `<span class="an-var-mnum">${m.moveNum}${m.side === 'b' ? '...' : '.'}</span>` : '';
-          return `${numTxt}<span class="an-var-chip ${isCur ? 'cur' : ''}" data-var-anchor="${anchorPly}" data-var-bi="${bi}" data-var-step="${idx + 1}">${SF.sanToFigurineHtml(m.san, m.side)}</span>`;
+          const vmr = m.review;
+          const vColStyle = (vmr && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(vmr.cls.key))
+            ? `color:${vmr.cls.textCol};`
+            : '';
+          const vIcon = vmr ? SF.renderClassIconSvg(vmr.cls.key, 15) : '';
+          return `${numTxt}<span class="an-var-chip ${isCur ? 'cur' : ''}" data-var-anchor="${anchorPly}" data-var-bi="${bi}" data-var-step="${idx + 1}">${vIcon}<span style="${vColStyle}">${SF.sanToFigurineHtml(m.san, m.side)}</span></span>`;
         }).join('');
         return `
           <div class="an-var-subrow" data-var-row="${anchorPly}">
@@ -2479,13 +2630,14 @@
 
       if (activeTab === 'analysis') {
         const inVar = isInVariation();
-        const mr = (reviewResult && curPly > 0) ? reviewResult.moves[curPly - 1] : null;
-        const curEvalTxt = mr && !inVar ? mr.evalAfterText : (latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : '0.00');
-        const curEvalWhite = mr && !inVar ? (mr.evalAfterCp >= 0) : ((latestLiveInfo?.top?.scoreCp ?? 0) >= 0);
+        const activeVm = getActiveVarMove();
+        const mr = inVar ? activeVm?.review : ((reviewResult && curPly > 0) ? reviewResult.moves[curPly - 1] : null);
+        const curEvalTxt = latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : (mr ? mr.evalAfterText : '0.00');
+        const curEvalWhite = latestLiveInfo?.top ? (latestLiveInfo.top.scoreCp >= 0) : (mr ? mr.evalAfterCp >= 0 : true);
 
         let calloutHtml = '';
-        if (mr && !inVar) {
-          const canRetry = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) && mr.bestUci;
+        if (mr) {
+          const canRetry = !inVar && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) && mr.bestUci;
           calloutHtml = `
             <span class="eval-chip ${curEvalWhite ? 'white' : 'black'}" id="an-callout-eval">${curEvalTxt}</span>
             ${SF.renderClassIconSvg(mr.cls.key, 24)}
@@ -2499,6 +2651,13 @@
             ${canRetry
               ? `<button id="btn-retry-move" class="btn-dark" style="padding:4px 8px;font-size:11.5px;color:var(--gold);flex-shrink:0;">🔄 Thử lại</button>`
               : `<button id="btn-open-rev-from-callout" class="gr-icon-btn" title="Mở Xem lại ván đấu" style="font-size:15px;">🔍</button>`}
+          `;
+        } else if (inVar && activeVm) {
+          calloutHtml = `
+            <span class="eval-chip ${curEvalWhite ? 'white' : 'black'}" id="an-callout-eval">${curEvalTxt}</span>
+            <div style="flex:1;font-size:12.5px;color:#d6d8dd;" id="an-callout-text">
+              Đang đánh giá nước <b>${activeVm.moveNum}${activeVm.side === 'b' ? '...' : '.'} ${SF.sanToFigurineHtml(activeVm.san, activeVm.side)}</b> bằng Stockfish 19...
+            </div>
           `;
         } else {
           calloutHtml = `
@@ -2671,7 +2830,7 @@
               const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
               if (!enteredVar) return;
               board.lastMove = { from: mv.from, to: mv.to };
-              board.setMoveBadge(null);
+              applyVariationBadgeToBoard(getActiveVarMove());
               board.setCoachArrows([]);
               board.render();
               playMoveSound(mv);

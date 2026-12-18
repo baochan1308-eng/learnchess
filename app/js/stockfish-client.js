@@ -479,6 +479,123 @@ window.StockfishClient = (() => {
     }
   }
 
+  function classifySingleMove({ posBefore, posAfter, mv, beforeEv, afterEv, isBook = false, opening = null, plyIndex = 10, prevClsKey = null, engineName = 'Stockfish 19' }) {
+    const side = mv.color || (posBefore.turn === 'w' ? 'w' : 'b');
+    const opp = side === 'w' ? 'b' : 'w';
+    const isWhite = (side === 'w');
+
+    const wpBeforeW = evalToWhiteWinPct(beforeEv.top.scoreCp, beforeEv.top.mate, beforeEv.top.wdl);
+    const wpAfterW = evalToWhiteWinPct(afterEv.top.scoreCp, afterEv.top.mate, afterEv.top.wdl);
+    const wpBeforeSide = isWhite ? wpBeforeW : (100 - wpBeforeW);
+    const wpAfterSide = isWhite ? wpAfterW : (100 - wpAfterW);
+
+    const bestUci = beforeEv.bestUci || null;
+    const isBestMove = Boolean(bestUci && mv.uci === bestUci);
+    const wpLoss = isBestMove ? 0 : Math.max(0, wpBeforeSide - wpAfterSide);
+
+    let bestSan = '';
+    if (bestUci && bestUci.length >= 4) {
+      const tmp = posBefore.clone();
+      const bm = tmp.move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] });
+      if (bm) bestSan = bm.san;
+    }
+    const afterPvSan = afterEv.top?.pv?.length ? uciPvToSan(posAfter.fen(), afterEv.top.pv, 6) : '';
+    const afterPvFig = afterEv.top?.pv?.length ? uciPvToFigurineHtml(posAfter.fen(), afterEv.top.pv, 6) : '';
+    const bestPvSan = beforeEv.top?.pv?.length ? uciPvToSan(posBefore.fen(), beforeEv.top.pv, 6) : '';
+    const bestPvFig = beforeEv.top?.pv?.length ? uciPvToFigurineHtml(posBefore.fen(), beforeEv.top.pv, 6) : '';
+
+    const destAttacked = posAfter.isSquareAttacked(mv.tr, mv.tc, opp);
+    const destDefended = posAfter.isSquareAttacked(mv.tr, mv.tc, side);
+    const movedVal = PIECE_MAT[pieceType(mv.piece)] || 0;
+    const capVal = mv.captured ? (PIECE_MAT[pieceType(mv.captured)] || 0) : 0;
+    const genuineSacrifice = movedVal >= 3 && destAttacked && (movedVal > capVal) && (!destDefended || movedVal >= 5 || capVal === 0 || (movedVal >= 3 && capVal <= 1));
+
+    let epGapPct = 0;
+    if (beforeEv.second) {
+      const wp2W = evalToWhiteWinPct(beforeEv.second.scoreCp, beforeEv.second.mate, beforeEv.second.wdl);
+      const wp2Side = isWhite ? wp2W : (100 - wp2W);
+      epGapPct = Math.max(0, wpBeforeSide - wp2Side);
+    }
+
+    let oppGapPct = 0;
+    if (afterEv.second) {
+      const oppWp1 = isWhite ? (100 - wpAfterW) : wpAfterW;
+      const wpAfter2W = evalToWhiteWinPct(afterEv.second.scoreCp, afterEv.second.mate, afterEv.second.wdl);
+      const oppWp2 = isWhite ? (100 - wpAfter2W) : wpAfter2W;
+      oppGapPct = Math.max(0, oppWp1 - oppWp2);
+    }
+
+    const prevWasBigError = ['blunder', 'mistake'].includes(prevClsKey);
+    const stAfter = posAfter.status();
+
+    let cls;
+    if (isBook) cls = CLASS_META.book;
+    else if (stAfter.over && stAfter.winner === side) cls = CLASS_META.best;
+    else if (genuineSacrifice && wpLoss <= 2.2 && wpAfterSide >= 52 && plyIndex >= 6) cls = CLASS_META.brilliant;
+    else if ((isBestMove || wpLoss <= 0.8) && epGapPct >= 14 && wpAfterSide >= 45 && plyIndex >= 4) cls = CLASS_META.great;
+    else if (!isBestMove && wpLoss >= 1.2 && wpLoss <= 9.5 && oppGapPct >= 18 && wpAfterSide >= 30 && plyIndex >= 5) cls = CLASS_META.tricky;
+    else if (isBestMove || wpLoss <= 0.6) cls = CLASS_META.best;
+    else if (wpLoss <= 2.2) cls = CLASS_META.excellent;
+    else if (wpLoss <= 5.2) cls = CLASS_META.good;
+    else if (wpLoss <= 10.5) cls = CLASS_META.inaccuracy;
+    else if (prevWasBigError && wpBeforeSide >= 70 && wpLoss >= 14) cls = CLASS_META.miss;
+    else if (wpLoss <= 20) cls = CLASS_META.mistake;
+    else cls = CLASS_META.blunder;
+
+    let explanation = buildCoachExplanation({ cls, mv, bestSan, wpLoss, beforeEv, afterEv, posAfter, side, engineName });
+    if (isBook && opening?.n) {
+      explanation = `${mv.san} là nước sách khai cuộc chuẩn (${opening.c ? opening.c + ' · ' : ''}${opening.n}).`;
+    }
+
+    return {
+      ply: plyIndex + 1,
+      san: mv.san,
+      uci: mv.uci,
+      from: mv.from,
+      to: mv.to,
+      side,
+      cls,
+      wpLoss,
+      isKeyMoment: ['brilliant', 'great', 'tricky', 'blunder', 'miss', 'mistake'].includes(cls.key),
+      evalAfterCp: afterEv.top.scoreCp,
+      evalAfterMate: afterEv.top.mate,
+      evalAfterText: formatEval(afterEv.top.scoreCp, afterEv.top.mate),
+      wpAfterW,
+      bestUci,
+      bestSan,
+      bestPvSan,
+      bestPvFig,
+      afterPvSan,
+      afterPvFig,
+      explanation,
+      showMoves: [],
+      markings: { arrows: [], squares: [] },
+      bestAltSpeech: '',
+    };
+  }
+
+  let quickEvalChain = Promise.resolve();
+  let quickEvalWorker = null;
+
+  function evalPositionQuick(fen, { nodes = 45000, maxMs = 1500, multiPv = 2 } = {}) {
+    const task = async () => {
+      // Reuse warm browserReviewPool[0] if already booted, otherwise maintain a dedicated lightweight sf19_lite worker
+      let w = (browserReviewPool[0] && browserReviewPool[0].ready && !reviewAbortCtrl.usingPool)
+        ? browserReviewPool[0]
+        : quickEvalWorker;
+      if (!w || !w.worker) {
+        w = new UCIWorker('sf19_lite', { hashMb: 16 });
+        quickEvalWorker = w;
+      }
+      await w.init();
+      await waitStop(w);
+      return evalOnePosition(w, fen, { nodes, maxMs, multiPv });
+    };
+    const p = quickEvalChain.then(task, task);
+    quickEvalChain = p.catch(() => {});
+    return p;
+  }
+
   function gradeForAcc(acc) {
     if (acc >= 92) return CLASS_META.brilliant;
     if (acc >= 85) return CLASS_META.best;
@@ -858,80 +975,20 @@ window.StockfishClient = (() => {
       const afterEv = evals[i + 1];
       const isWhite = (i % 2 === 0);
       const side = isWhite ? 'w' : 'b';
-      const opp = isWhite ? 'b' : 'w';
-
-      const wpBeforeW = evalToWhiteWinPct(beforeEv.top.scoreCp, beforeEv.top.mate, beforeEv.top.wdl);
-      const wpAfterW = evalToWhiteWinPct(afterEv.top.scoreCp, afterEv.top.mate, afterEv.top.wdl);
-      const wpBeforeSide = isWhite ? wpBeforeW : (100 - wpBeforeW);
-      const wpAfterSide = isWhite ? wpAfterW : (100 - wpAfterW);
-
-      const bestUci = beforeEv.bestUci;
-      const isBestMove = Boolean(bestUci && mv.uci === bestUci);
-      const wpLoss = isBestMove ? 0 : Math.max(0, wpBeforeSide - wpAfterSide);
-
-      let bestSan = '';
-      if (bestUci) {
-        const tmp = posBefore.clone();
-        const bm = tmp.move({ from: bestUci.slice(0, 2), to: bestUci.slice(2, 4), promotion: bestUci[4] });
-        if (bm) bestSan = bm.san;
-      }
-      const afterPvSan = afterEv.top?.pv?.length ? uciPvToSan(posAfter.fen(), afterEv.top.pv, 6) : '';
-      const afterPvFig = afterEv.top?.pv?.length ? uciPvToFigurineHtml(posAfter.fen(), afterEv.top.pv, 6) : '';
-      const bestPvSan = beforeEv.top?.pv?.length ? uciPvToSan(posBefore.fen(), beforeEv.top.pv, 6) : '';
-      const bestPvFig = beforeEv.top?.pv?.length ? uciPvToFigurineHtml(posBefore.fen(), beforeEv.top.pv, 6) : '';
-
       const isBook = bookFlags ? Boolean(bookFlags[i]) : false;
-      const destAttacked = posAfter.isSquareAttacked(mv.tr, mv.tc, opp);
-      const destDefended = posAfter.isSquareAttacked(mv.tr, mv.tc, side);
-      const movedVal = PIECE_MAT[pieceType(mv.piece)] || 0;
-      const capVal = mv.captured ? (PIECE_MAT[pieceType(mv.captured)] || 0) : 0;
-      const genuineSacrifice = movedVal >= 3 && destAttacked && (movedVal > capVal) && (!destDefended || movedVal >= 5 || capVal === 0 || (movedVal >= 3 && capVal <= 1));
+      const prevClsKey = i > 0 ? moveReviews[i - 1].cls.key : null;
 
-      let epGapPct = 0;
-      if (beforeEv.second) {
-        const wp2W = evalToWhiteWinPct(beforeEv.second.scoreCp, beforeEv.second.mate, beforeEv.second.wdl);
-        const wp2Side = isWhite ? wp2W : (100 - wp2W);
-        epGapPct = Math.max(0, wpBeforeSide - wp2Side);
-      }
+      const mr = classifySingleMove({
+        posBefore, posAfter, mv, beforeEv, afterEv,
+        isBook, plyIndex: i, prevClsKey, engineName: spec.shortName,
+      });
 
-      let oppGapPct = 0;
-      if (afterEv.second) {
-        const oppWp1 = isWhite ? (100 - wpAfterW) : wpAfterW;
-        const wpAfter2W = evalToWhiteWinPct(afterEv.second.scoreCp, afterEv.second.mate, afterEv.second.wdl);
-        const oppWp2 = isWhite ? (100 - wpAfter2W) : wpAfter2W;
-        oppGapPct = Math.max(0, oppWp1 - oppWp2);
-      }
-
-      const prevWasBigError = i > 0 && ['blunder', 'mistake'].includes(moveReviews[i - 1].cls.key);
-
-      let cls;
-      if (isBook) cls = CLASS_META.book;
-      else if (genuineSacrifice && wpLoss <= 2.2 && wpAfterSide >= 52 && i >= 6) cls = CLASS_META.brilliant;
-      else if ((isBestMove || wpLoss <= 0.8) && epGapPct >= 14 && wpAfterSide >= 45 && i >= 4) cls = CLASS_META.great;
-      else if (!isBestMove && wpLoss >= 1.2 && wpLoss <= 9.5 && oppGapPct >= 18 && wpAfterSide >= 30 && i >= 5) cls = CLASS_META.tricky;
-      else if (isBestMove || wpLoss <= 0.6) cls = CLASS_META.best;
-      else if (wpLoss <= 2.2) cls = CLASS_META.excellent;
-      else if (wpLoss <= 5.2) cls = CLASS_META.good;
-      else if (wpLoss <= 10.5) cls = CLASS_META.inaccuracy;
-      else if (prevWasBigError && wpBeforeSide >= 70 && wpLoss >= 14) cls = CLASS_META.miss;
-      else if (wpLoss <= 20) cls = CLASS_META.mistake;
-      else cls = CLASS_META.blunder;
-
-      const explanation = buildCoachExplanation({ cls, mv, bestSan, wpLoss, beforeEv, afterEv, posAfter, side, engineName: spec.shortName });
       const matLeft = totalNonKingMaterial(posAfter);
       const phaseKey = (i < 16 && matLeft >= 54) ? 'gp0' : (matLeft <= 26 ? 'gp2' : 'gp1');
-      if (isWhite) { wLosses.push(wpLoss); phaseLosses.w[phaseKey].push(wpLoss); }
-      else { bLosses.push(wpLoss); phaseLosses.b[phaseKey].push(wpLoss); }
-      counts[side][cls.key]++;
-
-      moveReviews.push({
-        ply: i + 1, san: mv.san, uci: mv.uci, from: mv.from, to: mv.to, side, cls, wpLoss,
-        isKeyMoment: ['brilliant', 'great', 'tricky', 'blunder', 'miss', 'mistake'].includes(cls.key),
-        evalAfterCp: afterEv.top.scoreCp, evalAfterMate: afterEv.top.mate,
-        evalAfterText: formatEval(afterEv.top.scoreCp, afterEv.top.mate),
-        wpAfterW, bestUci, bestSan, bestPvSan, bestPvFig, afterPvSan, afterPvFig, explanation,
-        showMoves: [], markings: { arrows: [], squares: [] }, bestAltSpeech: '',
-      });
+      if (isWhite) { wLosses.push(mr.wpLoss); phaseLosses.w[phaseKey].push(mr.wpLoss); }
+      else { bLosses.push(mr.wpLoss); phaseLosses.b[phaseKey].push(mr.wpLoss); }
+      counts[side][mr.cls.key]++;
+      moveReviews.push(mr);
     }
 
     const computeCAPS = (losses) => {
@@ -986,6 +1043,8 @@ window.StockfishClient = (() => {
     startLiveAnalysis,
     stopLiveAnalysis,
     getOpponentMove,
+    evalPositionQuick,
+    classifySingleMove,
     runGameReview,
     cancelGameReview,
     evalToWhiteWinPct,
