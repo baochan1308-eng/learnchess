@@ -33,7 +33,7 @@
   }
 
   const state = {
-    route: 'openings',
+    route: 'analysis',
     theme: localStorage.getItem('cc_board_theme') || 'slate',
     ecoFamilies: [],
     ecoTotal: 61195,
@@ -225,7 +225,10 @@
     if (route === 'openings') renderOpenings(params);
     else if (route === 'middlegame') renderDrillWorkspace('middlegame', params.index || 0);
     else if (route === 'endgame') renderDrillWorkspace('endgame', params.index || 0);
-    else if (route === 'analysis') renderAnalysis(params.game || state.featuredGame, { autoReview: !!params.autoReview, initialTab: params.initialTab || 'analysis', flipped: !!params.flipped });
+    else if (route === 'analysis') {
+      const defaultTab = params.initialTab || (params.game ? 'analysis' : 'games');
+      renderAnalysis(params.game || state.featuredGame, { autoReview: !!params.autoReview, initialTab: defaultTab, flipped: !!params.flipped });
+    }
   }
 
   // =========================================================================================
@@ -877,7 +880,7 @@
               <div class="player-info">
                 <div class="player-ava">${isEnd ? '👑' : '⚔️'}</div>
                 <div>
-                  <div class="player-name">Bạn (${userColor === 'w' ? 'Cầm Trắng' : 'Cầm Đen'}) <span style="color:var(--diamond-blue);font-size:12px;">💎</span></div>
+                  <div class="player-name">Bạn (${userColor === 'w' ? 'Cầm Trắng' : 'Cầm Đen'})</div>
                   <div class="captured-strip" id="dr-bot-cap"></div>
                 </div>
               </div>
@@ -1190,7 +1193,7 @@
               <div class="player-info">
                 <div class="player-ava" id="an-bot-ava">${avatarHtml(wAvatar, '♔')}</div>
                 <div>
-                  <div class="player-name"><span id="an-bot-name">${g.headers?.White || 'White'}</span> <span class="player-rating" id="an-bot-elo">(${g.headers?.WhiteElo || '—'})</span> <span style="color:var(--diamond-blue);font-size:12px;">💎</span></div>
+                  <div class="player-name"><span id="an-bot-name">${g.headers?.White || 'White'}</span> <span class="player-rating" id="an-bot-elo">(${g.headers?.WhiteElo || '—'})</span></div>
                   <div class="captured-strip" id="an-bot-cap"></div>
                 </div>
               </div>
@@ -1422,6 +1425,10 @@
         SF.stopLiveAnalysis();
         return;
       }
+      if (panelMode === 'analysis' && activeTab === 'games' && !variationMoves.length) {
+        SF.stopLiveAnalysis();
+        return;
+      }
       if (!state.sfSettings.enabled || state.sfSettings.engineId === 'off') {
         SF.stopLiveAnalysis();
         board.setEngineArrow(null);
@@ -1468,7 +1475,7 @@
           if (fill) fill.style.width = pct + '%';
           if (txt) {
             txt.textContent = prog.stage === 'cee'
-              ? '💎 Chess.com CEE WASM đang tính độ chính xác CAPS2 & phân loại...'
+              ? '⚡ Chess.com CEE WASM đang tính độ chính xác CAPS2 & phân loại...'
               : prog.stage === 'booting'
                 ? `⚡ Đang khởi động ${prog.engineName}...`
                 : `⚡ ${prog.engineName}: ${prog.done}/${prog.total} thế cờ (${pct}%)...`;
@@ -1503,12 +1510,12 @@
         for (let i = 0; i < res.moves.length; i++) {
           const m = res.moves[i];
           const k = m.cls.key;
-          if (!['brilliant', 'great', 'blunder', 'mistake', 'miss', 'book'].includes(k) && !m.isKeyMoment) continue;
+          if (!['brilliant', 'great', 'tricky', 'blunder', 'mistake', 'miss', 'book'].includes(k) && !m.isKeyMoment) continue;
           const plyIdx = i + 1;
           if (plyIdx >= evalGraph.length) continue;
           const cx = toX(plyIdx).toFixed(1);
           const cy = toY(evalGraph[plyIdx]).toFixed(1);
-          const rad = (k === 'brilliant' || k === 'great' || k === 'blunder') ? 3.5 : 2.6;
+          const rad = (k === 'brilliant' || k === 'great' || k === 'tricky' || k === 'blunder') ? 3.5 : 2.6;
           dots += `<circle cx="${cx}" cy="${cy}" r="${rad}" fill="${m.cls.color}" stroke="#1c1b18" stroke-width="0.9"/>`;
         }
       }
@@ -1606,9 +1613,9 @@
         const r = reviewResult;
         const mr = curPly > 0 ? r.moves[curPly - 1] : null;
 
-        // ----- SUB-MODE 1: OVERVIEW (EXACTLY MATCHING SCREENSHOT #5!) -----
+        // ----- SUB-MODE 1: OVERVIEW (EXACTLY MATCHING CHESS.COM 2026 REVIEW!) -----
         if (reviewSubMode === 'overview') {
-          const tallyOrder = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
+          const tallyOrder = ['brilliant', 'great', 'tricky', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'miss', 'blunder'];
           const wName = g.headers?.White || 'White';
           const bName = g.headers?.Black || 'Black';
 
@@ -1688,7 +1695,7 @@
               }).join('')}
 
               <div style="text-align:center;font-size:11px;color:var(--text-muted);padding-top:10px;">
-                💎 ${r.engineName} · ${r.deepestOpening?.n ? `${r.deepestOpening.c || ''} ${r.deepestOpening.n}` : ''}
+                ⚡ ${r.engineName} · ${r.deepestOpening?.n ? `${r.deepestOpening.c || ''} ${r.deepestOpening.n}` : ''}
               </div>
             </div>
 
@@ -1832,7 +1839,7 @@
       panel.innerHTML = `
         <div class="an-header">
           <span>🔍 Phân tích</span>
-          <span class="diamond-pill">💎 SF 19</span>
+          <span class="diamond-pill">SF 19</span>
         </div>
 
         <div class="an-tabs" id="an-tabs">
@@ -1851,7 +1858,7 @@
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <span id="sf-depth-readout" style="font-family:Consolas;color:#d6d8dd;font-weight:700;">${latestLiveInfo ? `depth=${latestLiveInfo.depth} | ${latestLiveInfo.engineName}` : `depth=0 | ${(SF.ENGINES[state.sfSettings.engineId] || SF.ENGINES.sf19_lite).shortName}`}</span>
-            <button id="btn-sf-settings" title="Các tùy chỉnh Stockfish 19 (Diamond)" style="background:transparent;border:none;color:#b9babd;cursor:pointer;font-size:16px;">⚙️</button>
+            <button id="btn-sf-settings" title="Các tùy chỉnh Stockfish 19" style="background:transparent;border:none;color:#b9babd;cursor:pointer;font-size:16px;">⚙️</button>
           </div>
         </div>
 
@@ -1874,7 +1881,11 @@
       `;
 
       panel.querySelectorAll('#an-tabs .an-tab').forEach(btn => {
-        btn.onclick = () => { activeTab = btn.dataset.atab; renderAnalysisSubTab(); };
+        btn.onclick = () => {
+          activeTab = btn.dataset.atab;
+          renderAnalysisSubTab();
+          if (activeTab !== 'games') triggerLiveStockfish(board.chess.fen());
+        };
       });
       document.getElementById('btn-sf-toggle').onclick = () => {
         state.sfSettings.enabled = !state.sfSettings.enabled;
@@ -1964,11 +1975,11 @@
             <span class="an-ml-num">${Math.floor(i / 2) + 1}.</span>
             <span class="an-ml-move ${curPly === i + 1 ? 'cur' : ''}" data-ply="${i + 1}" style="${wm && curPly === i + 1 ? `background:${wm.cls.bg};` : ''}">
               ${wm ? SF.renderClassIconSvg(wm.cls.key, 17) : ''}
-              <span style="${wm && ['brilliant','great','mistake','blunder','miss','inaccuracy'].includes(wm.cls.key) ? `color:${wm.cls.textCol};` : ''}">${SF.sanToFigurineHtml(w.san, 'w')}</span>
+              <span style="${wm && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(wm.cls.key) ? `color:${wm.cls.textCol};` : ''}">${SF.sanToFigurineHtml(w.san, 'w')}</span>
             </span>
             <span class="an-ml-move ${curPly === i + 2 ? 'cur' : ''}" data-ply="${b ? i + 2 : ''}" style="${bm && curPly === i + 2 ? `background:${bm.cls.bg};` : ''}">
               ${bm ? SF.renderClassIconSvg(bm.cls.key, 17) : ''}
-              <span style="${bm && ['brilliant','great','mistake','blunder','miss','inaccuracy'].includes(bm.cls.key) ? `color:${bm.cls.textCol};` : ''}">${b ? SF.sanToFigurineHtml(b.san, 'b') : ''}</span>
+              <span style="${bm && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(bm.cls.key) ? `color:${bm.cls.textCol};` : ''}">${b ? SF.sanToFigurineHtml(b.san, 'b') : ''}</span>
             </span>
             <span class="an-time-col">
               <span class="an-time-item"><span class="an-time-bar" style="width:${wBar}px;"></span><span>${wt.toFixed(1)}s</span></span>
@@ -2053,20 +2064,20 @@
         const lastCcUser = localStorage.getItem('cc_last_user') || '';
         container.innerHTML = `
           <div class="review-pad" style="gap:10px;">
-            <div style="font-size:12.5px;font-weight:800;color:var(--green);">🔗 Tải ván đấu trực tiếp bằng Link / ID Chess.com</div>
+            <div style="font-size:12.5px;font-weight:800;color:var(--green);">🔍 Tìm ván đấu từ tài khoản Chess.com</div>
             <div style="display:flex;gap:6px;">
-              <input id="inp-cc-gameid" placeholder="Dán link chess.com/game/live/... hoặc ID ván..." style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
-              <button class="btn-green" id="btn-fetch-cc-game" style="padding:7px 12px;font-size:12.5px;white-space:nowrap;">Xem lại</button>
-            </div>
-            <div id="cc-gameid-status" style="font-size:12px;"></div>
-
-            <div style="font-size:12.5px;font-weight:800;color:var(--diamond-blue);">📥 Tải các ván gần đây của tài khoản Chess.com</div>
-            <div style="display:flex;gap:6px;">
-              <input id="inp-cc-user" value="${lastCcUser.replace(/"/g, '&quot;')}" placeholder="Username Chess.com (vd: Hikaru, MagnusCarlsen...)" style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
-              <button class="btn-dark" id="btn-fetch-cc-user" style="padding:7px 12px;font-size:12.5px;white-space:nowrap;">Tải</button>
+              <input id="inp-cc-user" value="${lastCcUser.replace(/"/g, '&quot;')}" placeholder="Nhập Username Chess.com (vd: Hikaru, MagnusCarlsen...)" style="flex:1;padding:8px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
+              <button class="btn-green" id="btn-fetch-cc-user" style="padding:8px 14px;font-size:12.5px;white-space:nowrap;">Tìm</button>
             </div>
             <div id="cc-user-status" style="font-size:11.5px;color:var(--text-secondary);"></div>
-            <div id="cc-fetched-list" style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;"></div>
+            <div id="cc-fetched-list" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto;"></div>
+
+            <div style="font-size:12.5px;font-weight:800;color:#9cc9ff;">🔗 Hoặc dán Link / ID ván đấu Chess.com</div>
+            <div style="display:flex;gap:6px;">
+              <input id="inp-cc-gameid" placeholder="Dán link chess.com/game/live/... hoặc ID ván..." style="flex:1;padding:7px 10px;border-radius:6px;border:1px solid var(--border-subtle);background:#141619;color:#fff;font-size:12.5px;" />
+              <button class="btn-dark" id="btn-fetch-cc-game" style="padding:7px 12px;font-size:12.5px;white-space:nowrap;">Xem lại</button>
+            </div>
+            <div id="cc-gameid-status" style="font-size:12px;"></div>
 
             <div style="font-size:12.5px;font-weight:800;color:var(--gold);margin-top:2px;">⚡ Ván mẫu nổi tiếng</div>
             <button class="btn-dark" id="btn-games-opera" style="justify-content:flex-start;color:#26c2a3;font-size:12.5px;">!! Opera Game — Paul Morphy (3 nước Thiên tài)</button>
@@ -2301,7 +2312,7 @@
       if (sub === 'engine') {
         bodyHtml = `
           <div class="cc-set-sec">XEM LẠI VÁN ĐẤU</div>
-          <div class="cc-set-blue-bar diamond">💎 Gói Kim cương đã kích hoạt — Stockfish 19 (Mới &amp; mạnh nhất Chess.com)</div>
+          <div class="cc-set-blue-bar diamond">⚡ Stockfish 19 — Bộ máy đánh giá &amp; phân tích mạnh nhất</div>
 
           <div class="cc-set-row">
             <label for="sel-rev-eng">Máy chơi cờ</label>
@@ -2345,8 +2356,8 @@
             </select>
           </div>
 
-          <div class="cc-set-sec" style="margin-top:14px;">ĐÁM MÂY</div>
-          <div class="cc-set-blue-bar diamond">💎 Phân tích sâu tối đa (Stockfish 19 Full 95MB Đa luồng · Depth 26)</div>
+          <div class="cc-set-sec" style="margin-top:14px;">PHÂN TÍCH CHUYÊN SÂU</div>
+          <div class="cc-set-blue-bar diamond">⚡ Phân tích sâu tối đa (Stockfish 19 Full 95MB Đa luồng · Depth 26)</div>
           <div class="cc-set-row">
             <label for="chk-cloud-max">Chế độ tối đa (Depth 26)</label>
             <div style="display:flex;align-items:center;gap:10px;">
@@ -2419,8 +2430,8 @@
     renderModal();
   }
 
-  // Sidebar wiring (4 focused tabs only!)
-  document.getElementById('nav-home-logo').addEventListener('click', e => { e.preventDefault(); navigate('openings'); });
+  // Sidebar wiring (4 focused tabs: Phân tích first!)
+  document.getElementById('nav-home-logo').addEventListener('click', e => { e.preventDefault(); navigate('analysis', { initialTab: 'games' }); });
   document.querySelectorAll('#sidebar-nav .nav-item').forEach(btn => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
@@ -2458,11 +2469,19 @@
         }
       } catch {}
     }
-    if (window.location.pathname.startsWith('/analysis')) {
-      navigate('analysis', { game: parsePGN(BRILLIANT_DEMO_PGN), autoReview: true, initialTab: 'analysis' });
+    if (window.location.pathname.startsWith('/openings')) {
+      navigate('openings');
       return;
     }
-    navigate('openings');
+    if (window.location.pathname.startsWith('/middlegame')) {
+      navigate('middlegame');
+      return;
+    }
+    if (window.location.pathname.startsWith('/endgame')) {
+      navigate('endgame');
+      return;
+    }
+    navigate('analysis', { initialTab: 'games' });
   }
 
   boot();

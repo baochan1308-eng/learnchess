@@ -16,7 +16,7 @@ window.CEEClient = (() => {
     9: 'blunder',
     10: 'miss',
     11: 'forced',
-    20: 'great', // tricky -> map cleanly into great/tactical badge
+    20: 'tricky',
   };
 
   const MARK_COLOR_MAP = {
@@ -297,8 +297,10 @@ window.CEEClient = (() => {
           readyPromise = null;
           reject(f);
         };
-        // Issue CEE_DisableLog as readiness handshake (queued internally by explanation-engine.js until WASM init finishes!)
-        callApi('CEE_DisableLog', []).then(() => resolve(worker), reject);
+        // Issue CEE_DisableLog as readiness handshake + enable Chess.com Tricky (!?) experimental classification!
+        callApi('CEE_DisableLog', [])
+          .then(() => runFeature(-1, 46, fBytes(1, fVarint(8, 1))).catch(() => {}))
+          .then(() => resolve(worker), reject);
       } catch (err) {
         readyPromise = null;
         reject(err);
@@ -363,6 +365,8 @@ window.CEEClient = (() => {
       ...fVarint(4, 2),                         // LOCALE_EN_US
       ...fVarint(7, 2),                         // MOVE_CLASSIFICATION_VERSION_V3
       ...fVarint(10, 1),                        // force_disable_internal_engine_searches = true
+      ...fBytes(11, 'classification_tricky'),   // enable Tricky (!?) classification
+      ...fBytes(11, 'cee_tricky_classification'),
       ...fVarint(14, 1),                        // enable_skills = true
     ];
     const newGameReq = fBytes(1, [...fBytes(3, settings), ...fBytes(6, pgnGame)]);
@@ -409,8 +413,8 @@ window.CEEClient = (() => {
     }
 
     const counts = {
-      w: { brilliant:0, great:0, best:0, excellent:0, good:0, book:0, inaccuracy:0, mistake:0, miss:0, blunder:0, forced:0 },
-      b: { brilliant:0, great:0, best:0, excellent:0, good:0, book:0, inaccuracy:0, mistake:0, miss:0, blunder:0, forced:0 },
+      w: { brilliant:0, great:0, tricky:0, best:0, excellent:0, good:0, book:0, inaccuracy:0, mistake:0, miss:0, blunder:0, forced:0 },
+      b: { brilliant:0, great:0, tricky:0, best:0, excellent:0, good:0, book:0, inaccuracy:0, mistake:0, miss:0, blunder:0, forced:0 },
     };
     const talField = hl.find(f => f.num === 4);
     if (talField) {

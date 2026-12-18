@@ -38,16 +38,17 @@ window.StockfishClient = (() => {
 
   // Exact Chess.com Diamond strength presets (Server 8-core SF19 Full OR Browser 6-worker Parallel Pool + Chess.com CEE CAPS2)
   const REVIEW_STRENGTHS = {
-    fast:     { id: 'fast',     label: 'Nhanh (~3 giây · Elo 3270)',        depth: 14, maxMs: 700,  rating: 3270 },
-    standard: { id: 'standard', label: 'Tiêu chuẩn (~6 giây · Elo 3430)',   depth: 16, maxMs: 1300, rating: 3430 },
-    deep:     { id: 'deep',     label: 'Sâu (~14 giây · Elo 3500 · 💎)',    depth: 18, maxMs: 2400, rating: 3500 },
-    maximum:  { id: 'maximum',  label: 'Tối đa (~30 giây · Elo 3560 · 💎)', depth: 20, maxMs: 4200, rating: 3560 },
+    fast:     { id: 'fast',     label: 'Nhanh (~3 giây · Elo 3270)',     depth: 14, maxMs: 700,  rating: 3270 },
+    standard: { id: 'standard', label: 'Tiêu chuẩn (~6 giây · Elo 3430)', depth: 16, maxMs: 1300, rating: 3430 },
+    deep:     { id: 'deep',     label: 'Sâu (~14 giây · Elo 3500)',      depth: 18, maxMs: 2400, rating: 3500 },
+    maximum:  { id: 'maximum',  label: 'Tối đa (~30 giây · Elo 3560)',   depth: 20, maxMs: 4200, rating: 3560 },
   };
 
-  // Exact Chess.com classification tokens & authentic hex palette
+  // Exact Chess.com classification tokens & authentic hex palette (incl. 2026 Tricky / Khó nhằn !?)
   const CLASS_META = {
     brilliant:  { key: 'brilliant',  glyph: '!!', label: 'nước đi thiên tài',    short: 'Thiên tài',  color: '#1baca6', bg: 'rgba(27,172,166,0.48)',  textCol: '#26c2a3' },
     great:      { key: 'great',      glyph: '!',  label: 'nước đi tuyệt vời',    short: 'Tuyệt',      color: '#5c8bb0', bg: 'rgba(92,139,176,0.48)',  textCol: '#74b9ff' },
+    tricky:     { key: 'tricky',     glyph: '!?', label: 'nước đi khó nhằn',     short: 'Khó nhằn',   color: '#7a66f4', bg: 'rgba(122,102,244,0.45)', textCol: '#9b8aff' },
     best:       { key: 'best',       glyph: '★',  label: 'nước đi tốt nhất',     short: 'Tốt nhất',   color: '#81b64c', bg: 'rgba(129,182,76,0.42)',  textCol: '#96d156' },
     excellent:  { key: 'excellent',  glyph: '👍', label: 'nước đi xuất sắc',     short: 'Xuất sắc',   color: '#96bc4b', bg: 'rgba(150,188,75,0.38)',  textCol: '#a6cf56' },
     good:       { key: 'good',       glyph: '✓',  label: 'nước đi tốt',          short: 'Tốt',        color: '#96af8b', bg: 'rgba(150,175,139,0.35)', textCol: '#a6c29a' },
@@ -65,6 +66,7 @@ window.StockfishClient = (() => {
     const shapes = {
       brilliant:  `<text x="12" y="16.2" text-anchor="middle" fill="#fff" font-size="13" font-weight="900" font-family="Arial,sans-serif">!!</text>`,
       great:      `<text x="12" y="16.8" text-anchor="middle" fill="#fff" font-size="15" font-weight="900" font-family="Arial,sans-serif">!</text>`,
+      tricky:     `<text x="12" y="16.2" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="900" font-family="Arial,sans-serif">!?</text>`,
       best:       `<path d="M12 4.6l2.15 4.35 4.8.7-3.48 3.38.82 4.78L12 15.55 7.71 17.81l.82-4.78L5.05 9.65l4.8-.7z" fill="#fff"/>`,
       excellent:  `<path d="M7.5 11.2h2.3v6.8H7.5zM11 11.2l2.1-4.8c.3-.6 1.2-.5 1.4.2.2.7 0 2-.3 2.8h3.1c.9 0 1.5.8 1.3 1.7l-.9 4.5c-.2.9-.9 1.5-1.8 1.5H11v-5.9z" fill="#fff"/>`,
       good:       `<path d="M6.2 12.6l3.7 3.7 7.9-8.1-1.6-1.6-6.3 6.5-2.1-2.1z" fill="#fff"/>`,
@@ -503,6 +505,9 @@ window.StockfishClient = (() => {
     if (cls.key === 'great') {
       return `${mv.san} là nước đi tuyệt vời — đây là nước duy nhất giúp giữ vững lợi thế quyết định trong thế cờ sắc bén này!`;
     }
+    if (cls.key === 'tricky') {
+      return `${mv.san} là nước đi khó nhằn (!?) — đặt bẫy chiến thuật rất khó chịu khiến đối thủ cực dễ đi sai nếu không tìm ra nước đỡ duy nhất!`;
+    }
     if (mv.checkmate) return `${mv.san} — Chiếu hết tuyệt đẹp kết thúc ván cờ!`;
     if (cls.key === 'best') {
       if (mv.castle) return `${mv.san} là nước đi tốt nhất — đưa Vua vào vị trí an toàn và kết nối song Xe.`;
@@ -797,10 +802,10 @@ window.StockfishClient = (() => {
             return out;
           };
 
-          // Compute skills bonus (like "+3 ★" in Chess.com Game Review) from key moves / brilliants / greats
+          // Compute skills bonus (like "+3 ★" in Chess.com Game Review) from key moves / brilliants / greats / tricky
           const calcSkillBonus = (sideKey) => {
             const c = cee.counts[sideKey];
-            const bonus = (c.brilliant || 0) * 3 + (c.great || 0) * 2 + Math.min(3, Math.floor((c.best || 0) / 8));
+            const bonus = (c.brilliant || 0) * 3 + (c.great || 0) * 2 + (c.tricky || 0) + Math.min(3, Math.floor((c.best || 0) / 8));
             return Math.max(0, bonus);
           };
 
@@ -841,8 +846,8 @@ window.StockfishClient = (() => {
     const wLosses = [], bLosses = [];
     const phaseLosses = { w: { gp0: [], gp1: [], gp2: [] }, b: { gp0: [], gp1: [], gp2: [] } };
     const counts = {
-      w: { brilliant:0, great:0, best:0, excellent:0, good:0, book:0, forced:0, inaccuracy:0, mistake:0, miss:0, blunder:0 },
-      b: { brilliant:0, great:0, best:0, excellent:0, good:0, book:0, forced:0, inaccuracy:0, mistake:0, miss:0, blunder:0 },
+      w: { brilliant:0, great:0, tricky:0, best:0, excellent:0, good:0, book:0, forced:0, inaccuracy:0, mistake:0, miss:0, blunder:0 },
+      b: { brilliant:0, great:0, tricky:0, best:0, excellent:0, good:0, book:0, forced:0, inaccuracy:0, mistake:0, miss:0, blunder:0 },
     };
 
     for (let i = 0; i < totalPlies; i++) {
@@ -889,12 +894,21 @@ window.StockfishClient = (() => {
         epGapPct = Math.max(0, wpBeforeSide - wp2Side);
       }
 
+      let oppGapPct = 0;
+      if (afterEv.second) {
+        const oppWp1 = isWhite ? (100 - wpAfterW) : wpAfterW;
+        const wpAfter2W = evalToWhiteWinPct(afterEv.second.scoreCp, afterEv.second.mate, afterEv.second.wdl);
+        const oppWp2 = isWhite ? (100 - wpAfter2W) : wpAfter2W;
+        oppGapPct = Math.max(0, oppWp1 - oppWp2);
+      }
+
       const prevWasBigError = i > 0 && ['blunder', 'mistake'].includes(moveReviews[i - 1].cls.key);
 
       let cls;
       if (isBook) cls = CLASS_META.book;
       else if (genuineSacrifice && wpLoss <= 2.2 && wpAfterSide >= 52 && i >= 6) cls = CLASS_META.brilliant;
       else if ((isBestMove || wpLoss <= 0.8) && epGapPct >= 14 && wpAfterSide >= 45 && i >= 4) cls = CLASS_META.great;
+      else if (!isBestMove && wpLoss >= 1.2 && wpLoss <= 9.5 && oppGapPct >= 18 && wpAfterSide >= 30 && i >= 5) cls = CLASS_META.tricky;
       else if (isBestMove || wpLoss <= 0.6) cls = CLASS_META.best;
       else if (wpLoss <= 2.2) cls = CLASS_META.excellent;
       else if (wpLoss <= 5.2) cls = CLASS_META.good;
@@ -912,7 +926,7 @@ window.StockfishClient = (() => {
 
       moveReviews.push({
         ply: i + 1, san: mv.san, uci: mv.uci, from: mv.from, to: mv.to, side, cls, wpLoss,
-        isKeyMoment: ['brilliant', 'great', 'blunder', 'miss', 'mistake'].includes(cls.key),
+        isKeyMoment: ['brilliant', 'great', 'tricky', 'blunder', 'miss', 'mistake'].includes(cls.key),
         evalAfterCp: afterEv.top.scoreCp, evalAfterMate: afterEv.top.mate,
         evalAfterText: formatEval(afterEv.top.scoreCp, afterEv.top.mate),
         wpAfterW, bestUci, bestSan, bestPvSan, bestPvFig, afterPvSan, afterPvFig, explanation,
