@@ -362,8 +362,8 @@ window.StockfishClient = (() => {
     });
   }
 
-  // Consistent depth-locked evaluation with safety timeout so scores don't jitter wildly between plies!
-  function evalOnePosition(worker, fen, { depth = 12, maxMs = 350, multiPv = 2 }) {
+  // Consistent node/depth-locked evaluation with safety timeout so scores stay crisp on both local & Vercel!
+  function evalOnePosition(worker, fen, { depth = 14, nodes = 0, maxMs = 1200, multiPv = 2 }) {
     return new Promise((resolve) => {
       const turn = fen.split(' ')[1] === 'b' ? 'b' : 'w';
       const linesMap = new Map();
@@ -374,7 +374,7 @@ window.StockfishClient = (() => {
           readySeen = true;
           worker.searching = true;
           worker.send(`position fen ${fen}`);
-          worker.send(`go depth ${depth}`);
+          worker.send(nodes > 0 ? `go nodes ${nodes}` : `go depth ${depth}`);
           timer = setTimeout(() => { if (worker.searching) worker.send('stop'); }, maxMs);
           return;
         }
@@ -563,25 +563,59 @@ window.StockfishClient = (() => {
 
     if (ctrl.aborted) return null;
 
-    // Fallback to browser Web Worker only if local server pool unavailable
+    // Browser Web Worker review path (used seamlessly on Vercel HTTPS with Multi-Threaded Stockfish 19 Full 95MB!)
     if (!evals || evals.length !== positions.length) {
-      ctrl.worker = new UCIWorker(resolvedEngineId);
-      await ctrl.worker.init();
+      const nodeBudgets = { fast: 40000, standard: 80000, deep: 180000, maximum: 400000 };
+      const targetNodes = nodeBudgets[strengthId] || 80000;
+      let reuseLive = Boolean(liveWorker && liveWorker.engineId === resolvedEngineId);
+      let reviewEngineUsed = resolvedEngineId;
+      let w = reuseLive ? liveWorker : new UCIWorker(resolvedEngineId);
+      if (reuseLive) {
+        stopLiveAnalysis();
+        await waitStop(w);
+      } else {
+        ctrl.worker = w;
+        if (onProgress) onProgress({ done: 0, total: positions.length, ply: 0, engineName: spec.shortName, stage: 'booting' });
+        try {
+          await w.init();
+        } catch {
+          // Graceful fallback to Stockfish 19 Lite (1.6MB) if 95MB engine unavailable
+          w.terminate();
+          reviewEngineUsed = 'sf19_lite';
+          w = new UCIWorker('sf19_lite');
+          ctrl.worker = w;
+          await w.init();
+        }
+      }
       if (ctrl.aborted) return null;
+      workersReported = (reviewEngineUsed === 'sf19_full' && HAS_MULTI_THREAD) ? LIVE_THREADS : 1;
       evals = new Array(positions.length);
+      let dSum = 0, dCnt = 0;
       for (let i = 0; i < positions.length; i++) {
         if (ctrl.aborted) return null;
         if (terminalFlags[i]) {
           evals[i] = terminalFlags[i];
         } else {
           const isKnownBookPos = bookFlags && i < totalPlies && bookFlags[i] && i < 4;
-          const d = isKnownBookPos ? Math.min(12, strength.depth) : strength.depth;
-          evals[i] = await evalOnePosition(ctrl.worker, fens[i], { depth: d, maxMs: strength.maxMs, multiPv: 2 });
+          const nLimit = isKnownBookPos ? Math.min(20000, targetNodes) : targetNodes;
+          evals[i] = await evalOnePosition(w, fens[i], { nodes: nLimit, maxMs: strength.maxMs, multiPv: 2 });
+          if (evals[i].top?.depth) { dSum += evals[i].top.depth; dCnt++; }
         }
-        if (onProgress) onProgress({ done: i + 1, total: positions.length, ply: i, engineName: spec.shortName, stage: 'sf19' });
+        avgDepthReported = dCnt ? Number((dSum / dCnt).toFixed(1)) : 0;
+        if (onProgress) {
+          onProgress({
+            done: i + 1, total: positions.length, ply: i,
+            engineName: `${ENGINES[reviewEngineUsed].shortName}${avgDepthReported ? ` · avg d${avgDepthReported}` : ''}`,
+            workers: workersReported, avgDepth: avgDepthReported, stage: 'sf19',
+          });
+        }
       }
-      ctrl.worker.terminate();
-      ctrl.worker = null;
+      if (!reuseLive) {
+        // Keep the warm worker for live analysis instead of discarding compiled 95MB WASM!
+        if (!liveWorker) liveWorker = w;
+        else w.terminate();
+        ctrl.worker = null;
+      }
     }
 
     if (ctrl.aborted) return null;

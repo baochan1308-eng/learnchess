@@ -52,17 +52,19 @@ const ASSETS = [
     urls: ['https://www.chess.com/r2/assets-chess-engine/Stockfish/stockfish-19-lite-single-d82b9d9.wasm'],
     minBytes: 1_000_000,
   },
-  // Stockfish 19 Full Single-Threaded (95MB — used by multi-core server pool & non-isolated browsers)
-  {
-    dest: path.join(ENG_DIR, 'stockfish-19-single-39d1a77.js'),
-    urls: ['https://www.chess.com/r2/assets-chess-engine/Stockfish/stockfish-19-single-39d1a77.js'],
-    minBytes: 10_000,
-  },
-  ...Array.from({ length: 6 }, (_, i) => ({
-    dest: path.join(ENG_DIR, `stockfish-19-single-39d1a77-part-${i}.wasm`),
-    urls: [`https://www.chess.com/r2/assets-chess-engine/Stockfish/stockfish-19-single-39d1a77-part-${i}.wasm`],
-    minBytes: 10_000_000,
-  })),
+  // Stockfish 19 Full Single-Threaded (95MB — skipped during Vercel slim build since Vercel uses COOP/COEP Multi-Threaded)
+  ...(process.env.VERCEL_SLIM_ENGINES === '1' ? [] : [
+    {
+      dest: path.join(ENG_DIR, 'stockfish-19-single-39d1a77.js'),
+      urls: ['https://www.chess.com/r2/assets-chess-engine/Stockfish/stockfish-19-single-39d1a77.js'],
+      minBytes: 10_000,
+    },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      dest: path.join(ENG_DIR, `stockfish-19-single-39d1a77-part-${i}.wasm`),
+      urls: [`https://www.chess.com/r2/assets-chess-engine/Stockfish/stockfish-19-single-39d1a77-part-${i}.wasm`],
+      minBytes: 10_000_000,
+    })),
+  ]),
   // Stockfish 19 Full Multi-Threaded (95MB pthreads — used by live browser analysis)
   {
     dest: path.join(ENG_DIR, 'stockfish-19-e0507c9.js'),

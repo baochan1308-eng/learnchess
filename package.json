@@ -9,6 +9,7 @@
   },
   "scripts": {
     "setup": "node scripts/setup-assets.js",
+    "build": "node scripts/vercel-build.js",
     "start": "node viewer/server.js",
     "dev": "node viewer/server.js"
   }

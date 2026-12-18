@@ -13,6 +13,9 @@ app/data/*.json
 
 # Local user data, build artifacts & helper binaries
 app/saved_games.json
+public/
+api/_data/
+.vercel/
 dist/
 tools/
 node_modules/
