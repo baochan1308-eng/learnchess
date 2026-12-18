@@ -19,8 +19,8 @@ const ASSETS = [
   {
     dest: path.join(DATA_DIR, 'eco.json'),
     urls: [
-      'https://www.chess.com/bundles/app/js/engine/eco.json',
       'https://www.chess.com/bundles/app/js/engine/books/eco.json',
+      'https://www.chess.com/bundles/app/js/engine/eco.json',
     ],
     minBytes: 10_000_000,
   },
