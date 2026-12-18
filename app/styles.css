@@ -1271,12 +1271,13 @@ html, body {
 
 .gr-walk-nav {
   display: grid;
-  grid-template-columns: 40px 42px auto 1fr;
-  gap: 6px;
-  align-items: stretch;
+  grid-template-columns: 44px 44px auto 1fr;
+  gap: 8px;
+  align-items: center;
 }
 .gr-walk-nav button {
-  padding: 10px 10px;
+  height: 44px;
+  padding: 0 13px;
   border-radius: 8px;
   font-weight: 800;
   cursor: pointer;
@@ -1284,11 +1285,30 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
+  line-height: 1;
+  box-sizing: border-box;
 }
 .gr-walk-nav button.icon-only {
-  padding: 10px 0;
+  padding: 0;
+}
+.gr-walk-nav .btn-dark {
+  background: #31343b;
+  border: 1px solid rgba(255,255,255,0.09);
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,0.32);
+}
+.gr-walk-nav .btn-dark:hover {
+  background: #3d414a;
+}
+.gr-walk-nav .btn-green {
+  border: 1px solid rgba(154,214,88,0.28);
+  box-shadow: inset 0 -3px 0 #4d7827;
+}
+.gr-walk-nav .btn-green:active,
+.gr-walk-nav .btn-dark:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 -1px 0 rgba(0,0,0,0.3);
 }
 
 .player-ava img {
@@ -1680,6 +1700,12 @@ html, body {
   display: flex;
   gap: 8px;
   align-items: stretch;
+}
+.finder-row .btn-green {
+  box-shadow: inset 0 -3px 0 #4d7827;
+}
+.finder-row .btn-dark {
+  box-shadow: inset 0 -3px 0 rgba(0,0,0,0.32);
 }
 .finder-input {
   flex: 1;

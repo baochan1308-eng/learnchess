@@ -1949,10 +1949,21 @@
 
           <div class="gr-bottom-cta">
             <div class="gr-walk-nav">
-              <button class="btn-dark icon-only" id="gr-nav-first" title="Nước đầu">⏮</button>
-              <button class="btn-dark icon-only" id="gr-nav-prev" title="Lùi">◀</button>
-              <button class="btn-dark" id="gr-nav-summary" style="font-size:12.5px;">📊 Tóm tắt</button>
-              <button class="btn-green" id="gr-nav-next" style="font-size:14.5px;">${curPly < positions.length - 1 ? 'Tiếp theo ▶' : 'Hoàn tất ✓'}</button>
+              <button class="btn-dark icon-only" id="gr-nav-first" title="Nước đầu">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="3" width="2.2" height="10" rx="0.8"/><path d="M13.2 3.2a.8.8 0 0 1 1.2.7v8.2a.8.8 0 0 1-1.2.7L6 8.7a.8.8 0 0 1 0-1.4l7.2-4.1z"/></svg>
+              </button>
+              <button class="btn-dark icon-only" id="gr-nav-prev" title="Lùi">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M11.6 2.8a.9.9 0 0 1 1.4.75v8.9a.9.9 0 0 1-1.4.75L4.4 8.75a.9.9 0 0 1 0-1.5l7.2-4.45z"/></svg>
+              </button>
+              <button class="btn-dark" id="gr-nav-summary" style="font-size:13px;">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" style="opacity:0.9;"><rect x="1.5" y="8" width="3" height="6.5" rx="0.8"/><rect x="6.5" y="4.5" width="3" height="10" rx="0.8"/><rect x="11.5" y="1.5" width="3" height="13" rx="0.8"/></svg>
+                <span>Tóm tắt</span>
+              </button>
+              <button class="btn-green" id="gr-nav-next" style="font-size:14.5px;">
+                ${curPly < positions.length - 1
+                  ? '<span>Tiếp theo</span><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><path d="M4.4 2.8a.9.9 0 0 0-1.4.75v8.9a.9.9 0 0 0 1.4.75l7.2-4.45a.9.9 0 0 0 0-1.5L4.4 2.8z"/></svg>'
+                  : '<span>Hoàn tất</span><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3.2L13 4.5"/></svg>'}
+              </button>
             </div>
           </div>
         `;
