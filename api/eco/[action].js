@@ -134,8 +134,10 @@ module.exports = async (req, res) => {
 
   if (action === 'lookup') {
     const fen = String(req.query?.fen || '').trim();
-    const fen4 = fen.split(/\s+/).slice(0, 4).join(' ');
-    const found = idx.byFen.get(fen4) || null;
+    const parts = fen.split(/\s+/);
+    const fen4 = parts.slice(0, 4).join(' ');
+    const fen3 = parts.slice(0, 3).join(' ');
+    const found = idx.byFen.get(fen4) || idx.byFen.get(fen3) || null;
     return res.status(200).end(JSON.stringify({ found: found ? slim(found) : null }));
   }
 
@@ -149,9 +151,11 @@ module.exports = async (req, res) => {
     let stillInBook = true;
     for (let i = 0; i < ucis.length; i++) {
       prefix = prefix ? `${prefix} ${ucis[i]}` : ucis[i];
-      const fen4 = fens[i] ? fens[i].split(/\s+/).slice(0, 4).join(' ') : '';
+      const fParts = fens[i] ? fens[i].split(/\s+/) : [];
+      const fen4 = fParts.slice(0, 4).join(' ');
+      const fen3 = fParts.slice(0, 3).join(' ');
       const byMl = idx.byMl.get(prefix) || null;
-      const byFen = fen4 ? (idx.byFen.get(fen4) || null) : null;
+      const byFen = fen4 ? (idx.byFen.get(fen4) || idx.byFen.get(fen3) || null) : null;
       const hasChildren = idx.nextMoves.has(prefix);
       const match = byMl || byFen;
       if (match) deepestOpening = slim(match);

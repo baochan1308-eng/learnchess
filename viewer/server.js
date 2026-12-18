@@ -319,8 +319,10 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/eco/lookup') {
       const fen = (url.searchParams.get('fen') || '').trim();
-      const fen4 = fen.split(/\s+/).slice(0, 4).join(' ');
-      const found = ECO_BY_FEN.get(fen4) || null;
+      const parts = fen.split(/\s+/);
+      const fen4 = parts.slice(0, 4).join(' ');
+      const fen3 = parts.slice(0, 3).join(' ');
+      const found = ECO_BY_FEN.get(fen4) || ECO_BY_FEN.get(fen3) || null;
       return sendJson(res, { found: found ? slimEco(found) : null });
     }
 
@@ -335,9 +337,11 @@ const server = http.createServer(async (req, res) => {
 
       for (let i = 0; i < ucis.length; i++) {
         prefix = prefix ? `${prefix} ${ucis[i]}` : ucis[i];
-        const fen4 = fens[i] ? fens[i].split(/\s+/).slice(0, 4).join(' ') : '';
+        const fParts = fens[i] ? fens[i].split(/\s+/) : [];
+        const fen4 = fParts.slice(0, 4).join(' ');
+        const fen3 = fParts.slice(0, 3).join(' ');
         const byMl = ECO_BY_ML.get(prefix) || null;
-        const byFen = fen4 ? (ECO_BY_FEN.get(fen4) || null) : null;
+        const byFen = fen4 ? (ECO_BY_FEN.get(fen4) || ECO_BY_FEN.get(fen3) || null) : null;
         const hasChildren = ECO_NEXT_MOVES.has(prefix);
         const match = byMl || byFen;
         if (match) deepestOpening = slimEco(match);
