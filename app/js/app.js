@@ -1320,12 +1320,132 @@
     let retryMode = null;
     let showBestAltMode = false;
     let showLineState = null; // { moves: [...uci], step: 0, baseFen, label }
-    let variationMoves = [];  // off-mainline exploration moves
+    // Persistent inline Chess.com variation branches anchored at the ply BEFORE the alternate move
+    // Map: anchorPly (number) -> Array<{ moves: Array<{ san, uci, from, to, side, moveNum, fen }> }>
+    const savedVariations = new Map();
+    let activeVar = null; // null | { anchorPly, branchIdx, step } (step is 1..moves.length)
     let expandedPvs = new Set();
     let isFavorited = false;
     let latestLiveInfo = null;
     let lastEvalState = { scoreCp: 0, mate: null, wdl: null };
     let detectedOpening = { c: '—', n: g.tournament?.name || 'Đang nhận diện khai cuộc...' };
+
+    function getActiveBranch() {
+      if (!activeVar) return null;
+      const list = savedVariations.get(activeVar.anchorPly);
+      if (!list || !list[activeVar.branchIdx]) return null;
+      return list[activeVar.branchIdx];
+    }
+
+    function getActiveVarMove() {
+      const br = getActiveBranch();
+      if (!br || !activeVar || activeVar.step < 1) return null;
+      return br.moves[activeVar.step - 1] || null;
+    }
+
+    function isInVariation() {
+      return Boolean(getActiveVarMove());
+    }
+
+    function getActiveVariationTrail() {
+      const br = getActiveBranch();
+      if (!br || !activeVar || activeVar.step < 1) return [];
+      return br.moves.slice(0, activeVar.step);
+    }
+
+    function addOrAdvanceVariationMove(mv, prevBoardFen) {
+      const side = mv.color || (board.chess.turn === 'w' ? 'b' : 'w');
+      const prevMoveNum = new Chess(prevBoardFen).fullmove;
+      const entry = {
+        san: mv.san,
+        uci: mv.uci,
+        from: mv.from,
+        to: mv.to,
+        side,
+        moveNum: prevMoveNum,
+        fen: board.chess.fen(),
+      };
+
+      // 1. If already inside a variation branch, append / continue along that branch
+      if (isInVariation()) {
+        const br = getActiveBranch();
+        const nextExisting = br.moves[activeVar.step];
+        if (nextExisting && nextExisting.uci === entry.uci) {
+          activeVar.step++;
+        } else {
+          br.moves = br.moves.slice(0, activeVar.step);
+          br.moves.push(entry);
+          activeVar.step = br.moves.length;
+        }
+        return true;
+      }
+
+      // 2. On main line: if user played the exact actual game move, just step forward!
+      if (curPly < sanMoves.length && mv.uci === sanMoves[curPly].uci) {
+        gotoPly(curPly + 1);
+        return false;
+      }
+
+      // 3. Diverged from actual game move -> create or reuse variation anchored at curPly
+      const anchorPly = curPly;
+      let list = savedVariations.get(anchorPly);
+      if (!list) {
+        list = [];
+        savedVariations.set(anchorPly, list);
+      }
+      const existingIdx = list.findIndex(b => b.moves[0]?.uci === entry.uci);
+      if (existingIdx !== -1) {
+        activeVar = { anchorPly, branchIdx: existingIdx, step: 1 };
+      } else {
+        list.push({ moves: [entry] });
+        activeVar = { anchorPly, branchIdx: list.length - 1, step: 1 };
+      }
+      return true;
+    }
+
+    function gotoVariation(anchorPly, branchIdx, step) {
+      const list = savedVariations.get(anchorPly);
+      const br = list && list[branchIdx];
+      if (!br || !br.moves.length) { gotoPly(anchorPly); return; }
+      const clampedStep = Math.max(1, Math.min(step, br.moves.length));
+      const vm = br.moves[clampedStep - 1];
+      retryMode = null;
+      showLineState = null;
+      showBestAltMode = false;
+      curPly = anchorPly;
+      activeVar = { anchorPly, branchIdx, step: clampedStep };
+      board.chess = new Chess(vm.fen);
+      board.lastMove = { from: vm.from, to: vm.to };
+      board.selectedSq = null;
+      board.legalTargets = [];
+      board.setMoveBadge(null);
+      board.setCoachArrows([]);
+      board.render();
+      updateBoardStrips(board.chess);
+      if (panelMode === 'review' && reviewSubMode === 'overview') reviewSubMode = 'walkthrough';
+      renderRightPanel();
+      triggerLiveStockfish(board.chess.fen());
+    }
+
+    function stepBackSmart() {
+      if (isInVariation()) {
+        if (activeVar.step > 1) gotoVariation(activeVar.anchorPly, activeVar.branchIdx, activeVar.step - 1);
+        else gotoPly(activeVar.anchorPly);
+      } else {
+        gotoPly(curPly - 1);
+      }
+    }
+
+    function stepForwardSmart() {
+      if (isInVariation()) {
+        const br = getActiveBranch();
+        if (br && activeVar.step < br.moves.length) {
+          gotoVariation(activeVar.anchorPly, activeVar.branchIdx, activeVar.step + 1);
+        }
+      } else {
+        gotoPly(curPly + 1);
+      }
+    }
 
     const wAvatar = g.headers?.WhiteAvatar || '';
     const bAvatar = g.headers?.BlackAvatar || '';
@@ -1385,6 +1505,7 @@
       theme: state.theme,
       flipped,
       onMove(mv) {
+        const prevFen = isInVariation() ? getActiveVarMove().fen : positions[curPly].fen();
         playMoveSound(mv);
         if (retryMode) {
           if (mv.uci === retryMode.bestUci) {
@@ -1408,14 +1529,17 @@
           }
           return;
         }
-        // Self-analysis variation branch (preserves main game!)
+        // Self-analysis / alternate variation branch (indented inline right under the move row!)
         showLineState = null;
-        variationMoves.push({ san: mv.san, side: mv.color || (board.chess.turn === 'w' ? 'b' : 'w'), uci: mv.uci });
+        showBestAltMode = false;
+        const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
+        if (!enteredVar) return;
+        if (panelMode === 'review' && reviewSubMode === 'overview') reviewSubMode = 'walkthrough';
         board.setMoveBadge(null);
         board.setCoachArrows([]);
-        triggerLiveStockfish(board.chess.fen());
         updateBoardStrips(board.chess);
-        if (panelMode === 'analysis' && activeTab === 'analysis') renderVariationBar();
+        renderRightPanel();
+        triggerLiveStockfish(board.chess.fen());
       }
     });
     state.activeBoard = board;
@@ -1541,17 +1665,19 @@
         el.onclick = () => {
           const u = el.dataset.pvUci;
           if (!u) return;
+          const prevFen = board.chess.fen();
           const mv = board.chess.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] });
           if (mv) {
-            variationMoves.push({ san: mv.san, side: mv.color || (board.chess.turn === 'w' ? 'b' : 'w'), uci: mv.uci });
+            const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
+            if (!enteredVar) return;
             board.lastMove = { from: mv.from, to: mv.to };
             board.setMoveBadge(null);
             board.setCoachArrows([]);
             board.render();
             playMoveSound(mv);
-            triggerLiveStockfish(board.chess.fen());
             updateBoardStrips(board.chess);
-            renderVariationBar();
+            renderRightPanel();
+            triggerLiveStockfish(board.chess.fen());
           }
         };
       });
@@ -1560,26 +1686,28 @@
     function renderVariationBar() {
       const slot = document.getElementById('an-var-slot');
       if (!slot) return;
-      if (!variationMoves.length) { slot.innerHTML = ''; return; }
-      const txt = variationMoves.map(m => SF.sanToFigurineHtml(m.san, m.side)).join(' ');
+      const trail = getActiveVariationTrail();
+      if (!trail.length) { slot.innerHTML = ''; return; }
+      const txt = trail.map((m, idx) => `${(idx === 0 || m.side === 'w') ? `${m.moveNum}${m.side === 'b' ? '...' : '.'} ` : ''}${SF.sanToFigurineHtml(m.san, m.side)}`).join(' ');
       slot.innerHTML = `
         <div class="an-var-banner">
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">🔀 <b>Nhánh thử:</b> ${txt}</span>
           <button id="btn-exit-var">← Về nhánh chính</button>
         </div>
       `;
-      document.getElementById('btn-exit-var').onclick = () => { variationMoves = []; gotoPly(curPly); };
+      document.getElementById('btn-exit-var').onclick = () => gotoPly(activeVar.anchorPly);
     }
 
     function updateLiveEngineUI(info) {
       latestLiveInfo = info;
+      const inVar = isInVariation();
       const readout = document.getElementById('sf-depth-readout');
       if (readout) readout.textContent = `depth=${info.depth} | ${info.engineName}`;
       if (info.top) {
-        if (panelMode === 'analysis' || variationMoves.length || !reviewResult) {
+        if (panelMode === 'analysis' || inVar || !reviewResult) {
           updateEvalBarUI(info.top.scoreCp, info.top.mate, info.top.wdl);
         }
-        if (panelMode === 'analysis' && state.sfSettings.showBestArrow && info.top.bestUci) {
+        if ((panelMode === 'analysis' || inVar) && state.sfSettings.showBestArrow && info.top.bestUci) {
           board.setEngineArrow({ from: info.top.bestUci.slice(0, 2), to: info.top.bestUci.slice(2, 4), color: 'rgba(129, 182, 76, 0.88)' });
         } else if (panelMode === 'analysis') {
           board.setEngineArrow(null);
@@ -1591,18 +1719,24 @@
         bindPvEvents(pvBox);
       }
       const callEval = document.getElementById('an-callout-eval');
-      if (callEval && info.top && (!reviewResult || variationMoves.length)) {
+      if (callEval && info.top && (!reviewResult || inVar)) {
         callEval.textContent = SF.formatEval(info.top.scoreCp, info.top.mate);
         callEval.className = 'eval-chip ' + (info.top.scoreCp >= 0 ? 'white' : 'black');
+      }
+      const grVarEval = document.getElementById('gr-var-eval');
+      if (grVarEval && info.top && inVar) {
+        grVarEval.textContent = SF.formatEval(info.top.scoreCp, info.top.mate);
+        grVarEval.className = 'eval-chip ' + (info.top.scoreCp >= 0 ? 'white' : 'black');
       }
     }
 
     function triggerLiveStockfish(fen) {
-      if (panelMode === 'review' && !variationMoves.length) {
+      const inVar = isInVariation();
+      if (panelMode === 'review' && !inVar) {
         SF.stopLiveAnalysis();
         return;
       }
-      if (panelMode === 'analysis' && activeTab === 'games' && !variationMoves.length) {
+      if (panelMode === 'analysis' && activeTab === 'games' && !inVar) {
         SF.stopLiveAnalysis();
         return;
       }
@@ -1897,8 +2031,9 @@
         }
 
         // ----- SUB-MODE 2: MOVE-BY-MOVE COACH WALKTHROUGH -----
-        const canRetry = mr && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) && mr.bestUci;
-        const primaryShow = mr?.showMoves?.[0] || (mr?.bestPvSan && mr.bestUci ? { showText: 'Hiển thị nước tốt nhất', moves: [mr.bestUci] } : null);
+        const activeVm = getActiveVarMove();
+        const canRetry = !activeVm && mr && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) && mr.bestUci;
+        const primaryShow = !activeVm && (mr?.showMoves?.[0] || (mr?.bestPvSan && mr.bestUci ? { showText: 'Hiển thị nước tốt nhất', moves: [mr.bestUci] } : null));
         const moveHeaderText = mr
           ? `${Math.ceil(mr.ply / 2)}${mr.side === 'w' ? '.' : '...'} ${SF.sanToFigurineHtml(mr.san, mr.side)} là ${mr.cls.label}`
           : 'Bắt đầu xem lại ván đấu';
@@ -1911,17 +2046,25 @@
           <div class="gr-coach-row">
             <div class="gr-coach-avatar">${COACH_AVATAR_SVG}</div>
             <div class="gr-speech-bubble" id="gr-coach-speech">
-              ${mr ? `
-                <div class="gr-speech-head" style="color:${mr.cls.color};">
-                  ${SF.renderClassIconSvg(mr.cls.key, 19)}
-                  <span>${moveHeaderText}</span>
-                  <span class="eval-chip ${mr.evalAfterCp >= 0 ? 'white' : 'black'}" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${mr.evalAfterText}</span>
+              ${activeVm ? `
+                <div class="gr-speech-head" style="color:#4a5568;">
+                  <span>🔀 Nhánh khác: ${activeVm.moveNum}${activeVm.side === 'b' ? '...' : '.'} ${SF.sanToFigurineHtml(activeVm.san, activeVm.side)}</span>
+                  <span class="eval-chip ${(latestLiveInfo?.top?.scoreCp ?? 0) >= 0 ? 'white' : 'black'}" id="gr-var-eval" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : '...'}</span>
                 </div>
-              ` : ''}
-              <div class="gr-speech-sub">${speechBody}</div>
-              ${mr && mr.bestSan && mr.bestSan !== mr.san && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) ? `
-                <div style="font-size:11.5px;color:#45753c;font-weight:800;margin-top:2px;">★ Tốt nhất: ${SF.sanToFigurineHtml(mr.bestSan, mr.side)} ${mr.bestPvFig ? `<span style="font-weight:600;color:#555;">(${mr.bestPvFig})</span>` : ''}</div>
-              ` : ''}
+                <div class="gr-speech-sub">Đang thử nước đi khác với ván đấu thực tế. Stockfish 19 đang tính điểm nhánh này.</div>
+              ` : `
+                ${mr ? `
+                  <div class="gr-speech-head" style="color:${mr.cls.color};">
+                    ${SF.renderClassIconSvg(mr.cls.key, 19)}
+                    <span>${moveHeaderText}</span>
+                    <span class="eval-chip ${mr.evalAfterCp >= 0 ? 'white' : 'black'}" style="margin-left:auto;border:1px solid rgba(0,0,0,0.18);">${mr.evalAfterText}</span>
+                  </div>
+                ` : ''}
+                <div class="gr-speech-sub">${speechBody}</div>
+                ${mr && mr.bestSan && mr.bestSan !== mr.san && ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) ? `
+                  <div style="font-size:11.5px;color:#45753c;font-weight:800;margin-top:2px;">★ Tốt nhất: ${SF.sanToFigurineHtml(mr.bestSan, mr.side)} ${mr.bestPvFig ? `<span style="font-weight:600;color:#555;">(${mr.bestPvFig})</span>` : ''}</div>
+                ` : ''}
+              `}
             </div>
           </div>
 
@@ -1938,8 +2081,9 @@
           ` : ''}
 
           <div class="gr-walk-actions">
+            ${activeVm ? `<button class="gr-walk-btn active" id="gr-btn-exit-var">← Quay về ván chính</button>` : ''}
             ${primaryShow ? `<button class="gr-walk-btn ${showLineState ? 'active' : ''}" id="gr-btn-show-moves">▶ ${primaryShow.showText}</button>` : ''}
-            ${mr && mr.bestUci && mr.bestSan !== mr.san ? `<button class="gr-walk-btn ${showBestAltMode ? 'active' : ''}" id="gr-btn-show-best">💡 Tốt nhất (${mr.bestSan})</button>` : ''}
+            ${!activeVm && mr && mr.bestUci && mr.bestSan !== mr.san ? `<button class="gr-walk-btn ${showBestAltMode ? 'active' : ''}" id="gr-btn-show-best">💡 Tốt nhất (${mr.bestSan})</button>` : ''}
             ${canRetry ? `<button class="gr-walk-btn retry" id="gr-btn-retry">🔄 Thử lại</button>` : ''}
           </div>
 
@@ -1973,12 +2117,14 @@
         bindMoveListClicks(panel);
 
         document.getElementById('gr-nav-first').onclick = () => gotoPly(0);
-        document.getElementById('gr-nav-prev').onclick = () => gotoPly(curPly - 1);
-        document.getElementById('gr-nav-summary').onclick = () => { showLineState = null; showBestAltMode = false; reviewSubMode = 'overview'; renderRightPanel(); };
+        document.getElementById('gr-nav-prev').onclick = stepBackSmart;
+        document.getElementById('gr-nav-summary').onclick = () => { showLineState = null; showBestAltMode = false; activeVar = null; reviewSubMode = 'overview'; renderRightPanel(); };
         document.getElementById('gr-nav-next').onclick = () => {
-          if (curPly < positions.length - 1) gotoPly(curPly + 1);
+          if (isInVariation()) stepForwardSmart();
+          else if (curPly < positions.length - 1) gotoPly(curPly + 1);
           else { reviewSubMode = 'overview'; renderRightPanel(); }
         };
+        document.getElementById('gr-btn-exit-var')?.addEventListener('click', () => gotoPly(activeVar.anchorPly));
 
         document.getElementById('gr-btn-show-best')?.addEventListener('click', () => {
           showBestAltMode = !showBestAltMode;
@@ -2079,8 +2225,8 @@
       };
       document.getElementById('btn-sf-settings').onclick = openSettingsAndSync;
       document.getElementById('an-first').onclick = () => gotoPly(0);
-      document.getElementById('an-prev').onclick = () => gotoPly(curPly - 1);
-      document.getElementById('an-next').onclick = () => gotoPly(curPly + 1);
+      document.getElementById('an-prev').onclick = stepBackSmart;
+      document.getElementById('an-next').onclick = stepForwardSmart;
       document.getElementById('an-last').onclick = () => gotoPly(positions.length - 1);
       document.getElementById('an-btn-review').onclick = () => startFullStockfishReview({ switchToReview: true });
       document.getElementById('an-btn-new').onclick = openImportModal;
@@ -2143,35 +2289,98 @@
       renderRightPanel();
     }
 
+    function buildVarSubRowsHtml(anchorPly) {
+      const branches = savedVariations.get(anchorPly);
+      if (!branches || !branches.length) return '';
+      return branches.map((br, bi) => {
+        const movesHtml = br.moves.map((m, idx) => {
+          const isCur = Boolean(activeVar && activeVar.anchorPly === anchorPly && activeVar.branchIdx === bi && activeVar.step === idx + 1);
+          const showNum = (idx === 0 || m.side === 'w');
+          const numTxt = showNum ? `<span class="an-var-mnum">${m.moveNum}${m.side === 'b' ? '...' : '.'}</span>` : '';
+          return `${numTxt}<span class="an-var-chip ${isCur ? 'cur' : ''}" data-var-anchor="${anchorPly}" data-var-bi="${bi}" data-var-step="${idx + 1}">${SF.sanToFigurineHtml(m.san, m.side)}</span>`;
+        }).join('');
+        return `
+          <div class="an-var-subrow" data-var-row="${anchorPly}">
+            <div class="an-var-tree-line"></div>
+            <div class="an-var-moves">${movesHtml}</div>
+            <button class="an-var-del" data-var-del-anchor="${anchorPly}" data-var-del-bi="${bi}" title="Xóa nhánh này">×</button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function buildMoveCellHtml(mv, mvReview, plyNum, side) {
+      if (!mv) return '<span class="an-ml-move empty"></span>';
+      const isCur = !isInVariation() && curPly === plyNum;
+      const colStyle = (mvReview && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(mvReview.cls.key))
+        ? `color:${mvReview.cls.textCol};`
+        : '';
+      return `
+        <span class="an-ml-move ${isCur ? 'cur' : ''}" data-ply="${plyNum}" style="${mvReview && isCur ? `background:${mvReview.cls.bg};` : ''}">
+          ${mvReview ? SF.renderClassIconSvg(mvReview.cls.key, 17) : ''}
+          <span style="${colStyle}">${SF.sanToFigurineHtml(mv.san, side)}</span>
+        </span>
+      `;
+    }
+
     function buildMoveListRowsHtml() {
       if (!sanMoves.length) {
+        const freeVar = buildVarSubRowsHtml(0);
+        if (freeVar) return freeVar;
         return '<div style="padding:28px;text-align:center;color:var(--text-muted);font-size:13px;">Bàn cờ tự do — đi quân bất kỳ hoặc bấm <b>Mới / Các ván đấu</b> để nhập trận.</div>';
       }
       let rowsHtml = '';
       for (let i = 0; i < sanMoves.length; i += 2) {
+        const moveNo = Math.floor(i / 2) + 1;
         const w = sanMoves[i], b = sanMoves[i + 1];
         const wm = reviewResult?.moves[i], bm = reviewResult?.moves[i + 1];
         const wt = thinkSecs[i] ?? 0, bt = thinkSecs[i + 1] ?? 0;
         const wBar = Math.min(40, Math.max(2, Math.round((wt / maxThink) * 40)));
         const bBar = Math.min(40, Math.max(2, Math.round((bt / maxThink) * 40)));
-        rowsHtml += `
-          <div class="an-ml-row">
-            <span class="an-ml-num">${Math.floor(i / 2) + 1}.</span>
-            <span class="an-ml-move ${curPly === i + 1 ? 'cur' : ''}" data-ply="${i + 1}" style="${wm && curPly === i + 1 ? `background:${wm.cls.bg};` : ''}">
-              ${wm ? SF.renderClassIconSvg(wm.cls.key, 17) : ''}
-              <span style="${wm && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(wm.cls.key) ? `color:${wm.cls.textCol};` : ''}">${SF.sanToFigurineHtml(w.san, 'w')}</span>
-            </span>
-            <span class="an-ml-move ${curPly === i + 2 ? 'cur' : ''}" data-ply="${b ? i + 2 : ''}" style="${bm && curPly === i + 2 ? `background:${bm.cls.bg};` : ''}">
-              ${bm ? SF.renderClassIconSvg(bm.cls.key, 17) : ''}
-              <span style="${bm && ['brilliant','great','tricky','mistake','blunder','miss','inaccuracy'].includes(bm.cls.key) ? `color:${bm.cls.textCol};` : ''}">${b ? SF.sanToFigurineHtml(b.san, 'b') : ''}</span>
-            </span>
-            <span class="an-time-col">
-              <span class="an-time-item"><span class="an-time-bar" style="width:${wBar}px;"></span><span>${wt.toFixed(1)}s</span></span>
-              ${b ? `<span class="an-time-item"><span class="an-time-bar b" style="width:${bBar}px;"></span><span>${bt.toFixed(1)}s</span></span>` : ''}
-            </span>
-          </div>
-        `;
+        const wVarsHtml = buildVarSubRowsHtml(i);
+        const bVarsHtml = buildVarSubRowsHtml(i + 1);
+
+        if (wVarsHtml) {
+          // Match Chess.com split-row layout: "36. ?? ♖xa2   ..." then indented "|  36. [♘f6+]", then continuation "36. ...  <actual black move>"
+          rowsHtml += `
+            <div class="an-ml-row">
+              <span class="an-ml-num">${moveNo}.</span>
+              ${buildMoveCellHtml(w, wm, i + 1, 'w')}
+              <span class="an-ml-ellipsis">...</span>
+              <span class="an-time-col">
+                <span class="an-time-item"><span class="an-time-bar" style="width:${wBar}px;"></span><span>${wt.toFixed(1)}s</span></span>
+              </span>
+            </div>
+            ${wVarsHtml}
+            ${b ? `
+              <div class="an-ml-row">
+                <span class="an-ml-num">${moveNo}.</span>
+                <span class="an-ml-ellipsis">...</span>
+                ${buildMoveCellHtml(b, bm, i + 2, 'b')}
+                <span class="an-time-col">
+                  <span class="an-time-item"><span class="an-time-bar b" style="width:${bBar}px;"></span><span>${bt.toFixed(1)}s</span></span>
+                </span>
+              </div>
+              ${bVarsHtml}
+            ` : ''}
+          `;
+        } else {
+          rowsHtml += `
+            <div class="an-ml-row">
+              <span class="an-ml-num">${moveNo}.</span>
+              ${buildMoveCellHtml(w, wm, i + 1, 'w')}
+              ${buildMoveCellHtml(b, bm, i + 2, 'b')}
+              <span class="an-time-col">
+                <span class="an-time-item"><span class="an-time-bar" style="width:${wBar}px;"></span><span>${wt.toFixed(1)}s</span></span>
+                ${b ? `<span class="an-time-item"><span class="an-time-bar b" style="width:${bBar}px;"></span><span>${bt.toFixed(1)}s</span></span>` : ''}
+              </span>
+            </div>
+            ${bVarsHtml}
+          `;
+        }
       }
+      // Variations appended after the very end of the game (anchorPly === sanMoves.length)
+      rowsHtml += buildVarSubRowsHtml(sanMoves.length);
       return rowsHtml;
     }
 
@@ -2179,7 +2388,26 @@
       scopeEl.querySelectorAll('.an-ml-move[data-ply]').forEach(el => {
         if (el.dataset.ply) el.onclick = () => gotoPly(Number(el.dataset.ply));
       });
-      const curEl = scopeEl.querySelector('.an-ml-move.cur');
+      scopeEl.querySelectorAll('.an-var-chip[data-var-anchor]').forEach(el => {
+        el.onclick = () => gotoVariation(Number(el.dataset.varAnchor), Number(el.dataset.varBi), Number(el.dataset.varStep));
+      });
+      scopeEl.querySelectorAll('.an-var-del[data-var-del-anchor]').forEach(btn => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const ap = Number(btn.dataset.varDelAnchor);
+          const bi = Number(btn.dataset.varDelBi);
+          const list = savedVariations.get(ap);
+          if (!list) return;
+          list.splice(bi, 1);
+          if (!list.length) savedVariations.delete(ap);
+          if (activeVar && activeVar.anchorPly === ap) {
+            if (activeVar.branchIdx === bi) { gotoPly(ap); return; }
+            if (activeVar.branchIdx > bi) activeVar.branchIdx--;
+          }
+          renderRightPanel();
+        };
+      });
+      const curEl = scopeEl.querySelector('.an-var-chip.cur') || scopeEl.querySelector('.an-ml-move.cur');
       if (curEl) curEl.scrollIntoView({ block: 'nearest' });
     }
 
@@ -2189,12 +2417,13 @@
       document.querySelectorAll('#an-tabs .an-tab').forEach(b => b.classList.toggle('active', b.dataset.atab === activeTab));
 
       if (activeTab === 'analysis') {
+        const inVar = isInVariation();
         const mr = (reviewResult && curPly > 0) ? reviewResult.moves[curPly - 1] : null;
-        const curEvalTxt = mr && !variationMoves.length ? mr.evalAfterText : (latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : '0.00');
-        const curEvalWhite = mr && !variationMoves.length ? (mr.evalAfterCp >= 0) : ((latestLiveInfo?.top?.scoreCp ?? 0) >= 0);
+        const curEvalTxt = mr && !inVar ? mr.evalAfterText : (latestLiveInfo?.top ? SF.formatEval(latestLiveInfo.top.scoreCp, latestLiveInfo.top.mate) : '0.00');
+        const curEvalWhite = mr && !inVar ? (mr.evalAfterCp >= 0) : ((latestLiveInfo?.top?.scoreCp ?? 0) >= 0);
 
         let calloutHtml = '';
-        if (mr && !variationMoves.length) {
+        if (mr && !inVar) {
           const canRetry = ['inaccuracy', 'mistake', 'miss', 'blunder'].includes(mr.cls.key) && mr.bestUci;
           calloutHtml = `
             <span class="eval-chip ${curEvalWhite ? 'white' : 'black'}" id="an-callout-eval">${curEvalTxt}</span>
@@ -2375,14 +2604,17 @@
         container.querySelectorAll('[data-ex-i]').forEach(el => {
           el.onclick = () => {
             const ch = treeData.children[Number(el.dataset.exI)];
+            const prevFen = board.chess.fen();
             const mv = board.chess.move({ from: ch.uci.slice(0, 2), to: ch.uci.slice(2, 4), promotion: ch.uci[4] });
             if (mv) {
-              variationMoves.push({ san: mv.san, side: mv.color || (board.chess.turn === 'w' ? 'b' : 'w'), uci: mv.uci });
+              const enteredVar = addOrAdvanceVariationMove(mv, prevFen);
+              if (!enteredVar) return;
               board.lastMove = { from: mv.from, to: mv.to };
               board.setMoveBadge(null);
               board.setCoachArrows([]);
               board.render();
               playMoveSound(mv);
+              updateBoardStrips(board.chess);
               triggerLiveStockfish(board.chess.fen());
             }
           };
@@ -2452,7 +2684,7 @@
       if (!keepRetry) retryMode = null;
       showLineState = null;
       showBestAltMode = false;
-      variationMoves = [];
+      activeVar = null;
       curPly = Math.max(0, Math.min(p, positions.length - 1));
       board.chess = positions[curPly].clone();
       board.lastMove = curPly > 0 ? { from: sanMoves[curPly - 1].from, to: sanMoves[curPly - 1].to } : null;
@@ -2474,8 +2706,8 @@
 
     state.activeKeyHandler = (e) => {
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); gotoPly(curPly - 1); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); gotoPly(curPly + 1); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); stepBackSmart(); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); stepForwardSmart(); }
       else if (e.key === 'Home' || e.key === 'ArrowUp') { e.preventDefault(); gotoPly(0); }
       else if (e.key === 'End' || e.key === 'ArrowDown') { e.preventDefault(); gotoPly(positions.length - 1); }
       else if (e.key.toLowerCase() === 'f') { flipBoardAndSync(); }
