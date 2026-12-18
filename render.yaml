@@ -2,7 +2,7 @@ services:
   - type: web
     name: chess-diamond-sf19
     runtime: docker
-    dockerfilePath: ./Dockerfile
+    dockerfilePath: ./Dockerfile.vps
     healthCheckPath: /api/health
     envVars:
       - key: HOST
