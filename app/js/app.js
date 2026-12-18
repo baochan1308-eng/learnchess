@@ -226,8 +226,12 @@
     else if (route === 'middlegame') renderDrillWorkspace('middlegame', params.index || 0);
     else if (route === 'endgame') renderDrillWorkspace('endgame', params.index || 0);
     else if (route === 'analysis') {
-      const defaultTab = params.initialTab || (params.game ? 'analysis' : 'games');
-      renderAnalysis(params.game || state.featuredGame, { autoReview: !!params.autoReview, initialTab: defaultTab, flipped: !!params.flipped });
+      if (!params.game) {
+        renderAnalysisFinder();
+      } else {
+        const defaultTab = params.initialTab || 'analysis';
+        renderAnalysis(params.game, { autoReview: !!params.autoReview, initialTab: defaultTab, flipped: !!params.flipped });
+      }
     }
   }
 
@@ -1112,7 +1116,176 @@
   }
 
   // =========================================================================================
-  // MODULE 4: PHÂN TÍCH & XEM LẠI VÁN ĐẤU (STOCKFISH 19 + CHESS.COM CEE WASM — GÓI DIAMOND)
+  // MODULE 4A: TÌM VÁN ĐẤU ĐỂ PHÂN TÍCH (KHÔNG HIỆN BÀN CỜ CHO ĐẾN KHI CHỌN VÁN!)
+  // =========================================================================================
+  function renderAnalysisFinder() {
+    document.title = 'Tìm ván đấu & Phân tích - learnchezz';
+    // Silently pre-warm Chess.com CEE WASM worker while user searches for a game
+    setTimeout(() => { window.CEEClient?.ensureWorker?.().catch(() => {}); }, 600);
+
+    const lastCcUser = localStorage.getItem('cc_last_user') || '';
+
+    root.innerHTML = `
+      <div class="finder-shell">
+        <div class="finder-card">
+          <div class="finder-head">
+            <div>
+              <h1>🔍 Phân tích &amp; Xem lại ván đấu</h1>
+              <p>Tìm tài khoản Chess.com hoặc dán Link / ID ván đấu để phân tích bằng Stockfish 19 + CAPS2.</p>
+            </div>
+            <span class="diamond-pill" style="position:static;flex-shrink:0;">SF 19</span>
+          </div>
+
+          <div class="finder-sec">
+            <label class="finder-lbl" for="finder-cc-user" style="color:var(--green);">🔍 Tìm ván đấu từ tài khoản Chess.com</label>
+            <div class="finder-row">
+              <input id="finder-cc-user" class="finder-input" value="${lastCcUser.replace(/"/g, '&quot;')}" placeholder="Nhập Username Chess.com (vd: hikaru, MagnusCarlsen...)" autocomplete="off" />
+              <button class="btn-green" id="finder-btn-user" style="padding:10px 22px;font-size:14px;white-space:nowrap;">Tìm</button>
+            </div>
+            <div id="finder-user-status" style="font-size:12px;color:var(--text-secondary);"></div>
+            <div id="finder-fetched-list" class="finder-list"></div>
+          </div>
+
+          <div class="finder-sec">
+            <label class="finder-lbl" for="finder-cc-gameid" style="color:#8dc6ff;">🔗 Hoặc dán Link / ID ván đấu Chess.com</label>
+            <div class="finder-row">
+              <input id="finder-cc-gameid" class="finder-input" placeholder="Dán link chess.com/game/live/... hoặc ID ván..." autocomplete="off" />
+              <button class="btn-dark" id="finder-btn-gameid" style="padding:10px 18px;font-size:13.5px;white-space:nowrap;">Xem lại</button>
+            </div>
+            <div id="finder-gameid-status" style="font-size:12px;"></div>
+          </div>
+
+          <div class="finder-foot">
+            <button class="btn-dark" id="finder-btn-pgn">📋 Nhập PGN / FEN / TCN</button>
+            <button class="btn-dark" id="finder-btn-freeboard">♟️ Bàn cờ phân tích tự do</button>
+            <button class="btn-dark" id="finder-btn-opera" style="color:#26c2a3;">!! Thử ván mẫu Opera Game</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const doFetchUserGames = async () => {
+      const u = document.getElementById('finder-cc-user').value.trim();
+      const box = document.getElementById('finder-fetched-list');
+      const ust = document.getElementById('finder-user-status');
+      const btn = document.getElementById('finder-btn-user');
+      if (!u) return;
+      localStorage.setItem('cc_last_user', u);
+      btn.disabled = true;
+      const t0 = performance.now();
+      ust.innerHTML = '⚡ Đang quét nhanh từ api.chess.com...';
+      box.innerHTML = '';
+      try {
+        const resp = await (await fetch('/api/chesscom-player-games?username=' + encodeURIComponent(u))).json();
+        btn.disabled = false;
+        if (resp.error) { ust.innerHTML = `<span style="color:var(--danger);">${resp.error}</span>`; return; }
+        const games = resp.games || [];
+        const sec = ((performance.now() - t0) / 1000).toFixed(2);
+        ust.innerHTML = games.length
+          ? `⚡ Đã tải <b>${games.length}</b> ván gần nhất của <b>${u}</b> trong <b>${sec}s</b> — bấm vào một ván để mở bàn cờ &amp; xem lại:`
+          : `<span style="color:var(--text-muted);">Không có ván công khai (${sec}s).</span>`;
+        const uLow = u.toLowerCase();
+        box.innerHTML = games.slice(0, 20).map((fg, idx) => {
+          const userIsBlack = (fg.black?.username || '').toLowerCase() === uLow;
+          const myRes = userIsBlack ? fg.black?.result : fg.white?.result;
+          const badgeColor = myRes === 'win' ? '#81b64c' : (['agreed','stalemate','repetition','insufficient','timevsinsufficient','50move'].includes(myRes) ? '#9ca3af' : '#e05a47');
+          const badgeTxt = myRes === 'win' ? 'Thắng' : (badgeColor === '#9ca3af' ? 'Hòa' : 'Thua');
+          const dt = fg.end_time ? new Date(fg.end_time * 1000).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : '';
+          return `
+            <div class="finder-game-row" data-fg-idx="${idx}">
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;font-weight:800;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  ${fg.white.username} <span style="color:var(--text-secondary);font-weight:600;">(${fg.white.rating})</span>
+                  <span style="color:var(--text-muted);font-weight:600;"> vs </span>
+                  ${fg.black.username} <span style="color:var(--text-secondary);font-weight:600;">(${fg.black.rating})</span>
+                </div>
+                <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">
+                  ${(fg.time_class || 'live').toUpperCase()} · ${userIsBlack ? '♚ Cầm Đen' : '♔ Cầm Trắng'}${dt ? ` · ${dt}` : ''}
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-shrink:0;">
+                <span style="font-size:12px;font-weight:800;color:${badgeColor};">${badgeTxt}</span>
+                <span style="font-size:12px;color:var(--green);font-weight:800;">Xem lại →</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+        box.querySelectorAll('[data-fg-idx]').forEach(el => {
+          el.onclick = () => {
+            const fg = games[Number(el.dataset.fgIdx)];
+            const isBlk = (fg.black?.username || '').toLowerCase() === uLow;
+            navigate('analysis', { game: convertArchiveGame(fg), autoReview: true, initialTab: 'review', flipped: isBlk });
+          };
+        });
+      } catch (e) { btn.disabled = false; ust.innerHTML = `<span style="color:var(--danger);">Lỗi: ${e.message}</span>`; }
+    };
+
+    const doFetchGameId = async () => {
+      const val = document.getElementById('finder-cc-gameid').value.trim();
+      const st = document.getElementById('finder-gameid-status');
+      const btn = document.getElementById('finder-btn-gameid');
+      if (!val) return;
+      btn.disabled = true;
+      st.innerHTML = '<span style="color:var(--text-secondary);">⚡ Đang tải ván đấu từ Chess.com...</span>';
+      try {
+        const resp = await (await fetch('/api/chesscom-live-game?id=' + encodeURIComponent(val))).json();
+        if (resp.error) { st.innerHTML = `<span style="color:var(--danger);">${resp.error}</span>`; btn.disabled = false; return; }
+        navigate('analysis', { game: hydrateLiveGame(resp), autoReview: true, initialTab: 'review' });
+      } catch (e) { st.innerHTML = `<span style="color:var(--danger);">Lỗi: ${e.message}</span>`; btn.disabled = false; }
+    };
+
+    document.getElementById('finder-btn-user').onclick = doFetchUserGames;
+    document.getElementById('finder-cc-user').onkeydown = (e) => { if (e.key === 'Enter') doFetchUserGames(); };
+    document.getElementById('finder-btn-gameid').onclick = doFetchGameId;
+    document.getElementById('finder-cc-gameid').onkeydown = (e) => { if (e.key === 'Enter') doFetchGameId(); };
+
+    document.getElementById('finder-btn-opera').onclick = () => {
+      navigate('analysis', { game: parsePGN(BRILLIANT_DEMO_PGN), autoReview: true, initialTab: 'review' });
+    };
+    document.getElementById('finder-btn-freeboard').onclick = () => {
+      navigate('analysis', {
+        game: { id: 'FREE', headers: { White: 'Trắng', Black: 'Đen', WhiteElo: '—', BlackElo: '—', FEN: START_FEN }, moves: [] },
+        autoReview: false,
+        initialTab: 'analysis',
+      });
+    };
+    document.getElementById('finder-btn-pgn').onclick = () => {
+      openModal(`
+        <h2>📋 Nhập Ván đấu (Link Chess.com / PGN / FEN / TCN)</h2>
+        <textarea id="inp-import-any" rows="7" placeholder="Dán Link Chess.com, PGN, TCN hoặc FEN vào đây..." style="width:100%;padding:10px;border-radius:8px;background:#16181c;color:#fff;border:1px solid var(--border-subtle);font-family:Consolas;font-size:12px;"></textarea>
+        <div id="imp-err-msg" style="color:var(--danger);font-size:12px;margin-top:6px;"></div>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          <button class="btn-green" id="btn-do-import" style="flex:1;">Phân tích bằng Stockfish 19 + CEE</button>
+          <button class="btn-dark" id="btn-imp-cancel">Hủy</button>
+        </div>
+      `);
+      document.getElementById('btn-imp-cancel').onclick = closeModal;
+      document.getElementById('btn-do-import').onclick = async () => {
+        const val = document.getElementById('inp-import-any').value.trim();
+        if (!val) return;
+        if (/chess\.com\/.*\/\d{6,}/i.test(val) || /^\d{7,}$/.test(val)) {
+          const errEl = document.getElementById('imp-err-msg');
+          errEl.textContent = 'Đang tải ván đấu từ Chess.com...';
+          try {
+            const resp = await (await fetch('/api/chesscom-live-game?id=' + encodeURIComponent(val))).json();
+            if (resp.error) { errEl.textContent = resp.error; return; }
+            closeModal();
+            navigate('analysis', { game: hydrateLiveGame(resp), autoReview: true, initialTab: 'review' });
+          } catch (e) { errEl.textContent = e.message; }
+          return;
+        }
+        closeModal();
+        if (val.includes('1.') || val.includes('[Event')) navigate('analysis', { game: parsePGN(val), autoReview: true, initialTab: 'review' });
+        else if (val.includes('/')) navigate('analysis', { game: { id: 'FEN', headers: { White: 'Trắng', Black: 'Đen', FEN: val }, moves: [] }, initialTab: 'analysis' });
+        else navigate('analysis', { game: { id: 'TCN', headers: { White: 'Trắng', Black: 'Đen' }, moves: decodeTCN(val), moveList: val }, autoReview: true, initialTab: 'review' });
+      };
+    };
+
+    document.getElementById('finder-cc-user')?.focus();
+  }
+
+  // =========================================================================================
+  // MODULE 4B: PHÂN TÍCH & XEM LẠI VÁN ĐẤU (STOCKFISH 19 + CHESS.COM CEE WASM)
   // =========================================================================================
   function renderAnalysis(game, { autoReview = false, initialTab = 'analysis', flipped = false } = {}) {
     document.title = 'Phân tích Stockfish 19 - learnchezz';
@@ -2431,7 +2604,7 @@
   }
 
   // Sidebar wiring (4 focused tabs: Phân tích first!)
-  document.getElementById('nav-home-logo').addEventListener('click', e => { e.preventDefault(); navigate('analysis', { initialTab: 'games' }); });
+  document.getElementById('nav-home-logo').addEventListener('click', e => { e.preventDefault(); navigate('analysis'); });
   document.querySelectorAll('#sidebar-nav .nav-item').forEach(btn => {
     btn.addEventListener('click', () => navigate(btn.dataset.route));
   });
@@ -2481,7 +2654,7 @@
       navigate('endgame');
       return;
     }
-    navigate('analysis', { initialTab: 'games' });
+    navigate('analysis');
   }
 
   boot();
