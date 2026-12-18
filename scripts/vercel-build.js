@@ -14,11 +14,14 @@ const APP_DIR = path.join(ROOT, 'app');
 const PUB_DIR = path.join(ROOT, 'public');
 const API_DATA_DIR = path.join(ROOT, 'api', '_data');
 
+const ecoGzPath = path.join(API_DATA_DIR, 'eco-slim.json.gz');
+const hasPrebuiltEco = fs.existsSync(ecoGzPath) && fs.statSync(ecoGzPath).size > 500_000;
+
 // 1. Download any missing runtime assets (no-op when already cached locally)
 execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'setup-assets.js')], {
   cwd: ROOT,
   stdio: 'inherit',
-  env: { ...process.env, VERCEL_SLIM_ENGINES: '1' },
+  env: { ...process.env, VERCEL_SLIM_ENGINES: '1', SKIP_ECO_DOWNLOAD: hasPrebuiltEco ? '1' : '0' },
 });
 
 function copyDir(src, dst) {
@@ -84,8 +87,10 @@ if (fs.existsSync(ecoSrc)) {
     wl: e.wl || { w: 33, d: 34, b: 33 },
   }));
   const gz = zlib.gzipSync(Buffer.from(JSON.stringify(slim)), { level: 9 });
-  fs.writeFileSync(path.join(API_DATA_DIR, 'eco-slim.json.gz'), gz);
+  fs.writeFileSync(ecoGzPath, gz);
   console.log(`[vercel-build] Compressed ${slim.length} ECO entries -> api/_data/eco-slim.json.gz (${(gz.length / 1e6).toFixed(2)} MB)`);
+} else if (hasPrebuiltEco) {
+  console.log(`[vercel-build] Reusing prebuilt api/_data/eco-slim.json.gz (${(fs.statSync(ecoGzPath).size / 1e6).toFixed(2)} MB)`);
 }
 
 // Print final public/ size summary

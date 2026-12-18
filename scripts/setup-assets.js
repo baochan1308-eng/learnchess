@@ -15,15 +15,17 @@ fs.mkdirSync(ENG_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const ASSETS = [
-  // 61,195 Chess.com ECO Openings
-  {
-    dest: path.join(DATA_DIR, 'eco.json'),
-    urls: [
-      'https://www.chess.com/bundles/app/js/engine/books/eco.json',
-      'https://www.chess.com/bundles/app/js/engine/eco.json',
-    ],
-    minBytes: 10_000_000,
-  },
+  // 61,195 Chess.com ECO Openings (skipped on Vercel when prebuilt api/_data/eco-slim.json.gz is provided)
+  ...(process.env.SKIP_ECO_DOWNLOAD === '1' ? [] : [
+    {
+      dest: path.join(DATA_DIR, 'eco.json'),
+      urls: [
+        'https://www.chess.com/bundles/app/js/engine/books/eco.json',
+        'https://www.chess.com/bundles/app/js/engine/eco.json',
+      ],
+      minBytes: 10_000_000,
+    },
+  ]),
   // Chess.com Official C++/WASM Explanation Engine (CAPS2 + Game Review)
   {
     dest: path.join(ENG_DIR, 'explanation-engine.js'),
