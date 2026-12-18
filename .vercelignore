@@ -1,0 +1,18 @@
+# Exclude container/VPS/desktop-only files so Vercel uses pure Static + Serverless Functions cleanly
+Dockerfile
+docker-compose.yml
+.dockerignore
+railway.json
+fly.toml
+render.yaml
+viewer/
+*.bat
+*.vbs
+*.sh
+*.ps1
+DEPLOY.md
+README.md
+raw/
+src-recovered/
+dist/
+tools/
