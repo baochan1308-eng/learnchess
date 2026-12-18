@@ -1307,9 +1307,10 @@
       ? g.thinkSecs
       : sanMoves.map((_, i) => Number((0.9 + ((i * 5 + 3) % 13) * 0.9).toFixed(1)));
     const clocksAfter = g.clocksAfter || [];
+    const baseTimeSec = g.baseTimeSec || Number((g.headers?.TimeControl || '').split('+')[0]) || 600;
     const maxThink = Math.max(5, ...thinkSecs);
 
-    let curPly = initialTab === 'review' ? Math.min(3, sanMoves.length) : Math.min(sanMoves.length, sanMoves.length > 20 ? 16 : sanMoves.length);
+    let curPly = 0;
     let panelMode = (initialTab === 'review' || autoReview) ? 'review' : 'analysis'; // 'analysis' | 'review'
     let activeTab = initialTab === 'review' ? 'analysis' : initialTab; // 'analysis' | 'games' | 'explorer'
     let reviewSubMode = 'overview'; // 'overview' | 'walkthrough'
@@ -1354,7 +1355,7 @@
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:3px;">
-                <div class="clock-box" id="an-top-clock">${clocksAfter.length ? formatClock(clocksAfter[1] ?? clocksAfter[0]) : '10:00'}</div>
+                <div class="clock-box" id="an-top-clock">${formatClock(baseTimeSec)}</div>
                 <button class="board-top-gear" id="btn-board-flip" title="Lật bàn cờ (F)">⇅</button>
                 <button class="board-top-gear" id="btn-board-gear" title="Các tùy chỉnh (Stockfish 19 / Giao diện / Bàn cờ)">⚙️</button>
               </div>
@@ -1370,7 +1371,7 @@
                   <div class="captured-strip" id="an-bot-cap"></div>
                 </div>
               </div>
-              <div class="clock-box active" id="an-bot-clock">${clocksAfter.length ? formatClock(clocksAfter[0]) : '10:00'}</div>
+              <div class="clock-box active" id="an-bot-clock">${formatClock(baseTimeSec)}</div>
             </div>
           </div>
         </div>
@@ -1474,8 +1475,11 @@
       document.getElementById('an-top-cap').innerHTML = renderCapturedHtml(mat.captured[tc]) + (tc === 'w' && mat.diff > 0 ? `<span class="mat-diff">+${mat.diff}</span>` : (tc === 'b' && mat.diff < 0 ? `<span class="mat-diff">+${-mat.diff}</span>` : ''));
       document.getElementById('an-bot-cap').innerHTML = renderCapturedHtml(mat.captured[bc]) + (bc === 'w' && mat.diff > 0 ? `<span class="mat-diff">+${mat.diff}</span>` : (bc === 'b' && mat.diff < 0 ? `<span class="mat-diff">+${-mat.diff}</span>` : ''));
 
-      if (clocksAfter.length && curPly > 0) {
-        let lastW = null, lastB = null;
+      if (curPly === 0) {
+        document.getElementById('an-top-clock').textContent = formatClock(baseTimeSec);
+        document.getElementById('an-bot-clock').textContent = formatClock(baseTimeSec);
+      } else if (clocksAfter.length) {
+        let lastW = baseTimeSec, lastB = baseTimeSec;
         for (let i = 0; i < Math.min(curPly, clocksAfter.length); i++) { if (i % 2 === 0) lastW = clocksAfter[i]; else lastB = clocksAfter[i]; }
         const topClk = topIsWhite ? lastW : lastB;
         const botClk = topIsWhite ? lastB : lastW;
@@ -1658,10 +1662,6 @@
           reviewRunning = false;
           reviewResult = res;
           if (res.deepestOpening?.n) detectedOpening = res.deepestOpening;
-          if (g.tournament?.name?.includes('Brilliant')) {
-            const hl = res.moves.find(m => m.cls.key === 'brilliant') || res.moves.find(m => m.cls.key === 'great');
-            if (hl) curPly = hl.ply;
-          }
           gotoPly(curPly);
         },
       });
@@ -2452,6 +2452,7 @@
       board.setMoveBadge(mr ? { sq: mr.to, key: mr.cls.key, glyph: mr.cls.glyph, color: mr.cls.color, bg: mr.cls.bg } : null);
       applyReviewBoardMarkings(mr);
       if (mr) updateEvalBarUI(mr.evalAfterCp, mr.evalAfterMate, null);
+      else if (curPly === 0) updateEvalBarUI(0, null, null);
 
       board.render();
       updateBoardStrips(board.chess);
