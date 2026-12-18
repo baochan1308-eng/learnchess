@@ -1,0 +1,19 @@
+{
+  "name": "Chess.com Diamond Mastery (Stockfish 19)",
+  "short_name": "Chess Diamond",
+  "description": "Học 61.195 khai cuộc, luyện trung cuộc & tàn cuộc, phân tích & xem lại ván đấu bằng Stockfish 19 Full + Chess.com CEE CAPS2",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#16181c",
+  "theme_color": "#1f1e1c",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

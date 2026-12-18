@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f1e1c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <title>Chess.com Diamond — Khai cuộc · Trung cuộc · Tàn cuộc · Stockfish 19</title>
+  <link rel="stylesheet" href="/app/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Streamlined 4-Module Diamond Training & Stockfish 19 Sidebar -->
+    <aside class="sidebar">
+      <div>
+        <a class="brand-logo" id="nav-home-logo" href="#openings">
+          <svg class="pawn-svg" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="18" cy="10" r="7.5" fill="#81b64c"/>
+            <path d="M10.5 18.5C10.5 17.1 11.6 16 13 16H23C24.4 16 25.5 17.1 25.5 18.5C25.5 19.8 24.5 20.9 23.2 21L26.5 34H9.5L12.8 21C11.5 20.9 10.5 19.8 10.5 18.5Z" fill="#81b64c"/>
+            <rect x="6" y="35" width="24" height="6" rx="3" fill="#69983b"/>
+          </svg>
+          <span class="wordmark">Chess<small>.com</small></span>
+        </a>
+
+        <div style="padding:0 14px 14px;">
+          <span style="display:inline-block;background:linear-gradient(135deg,#1d8cf8,#00bcd4);color:#fff;font-size:10.5px;font-weight:800;padding:3px 9px;border-radius:99px;">💎 DIAMOND · SF 19</span>
+        </div>
+
+        <nav class="nav-list" id="sidebar-nav">
+          <button class="nav-item active" data-route="openings"><span class="ico">📖</span><span>Khai cuộc</span></button>
+          <button class="nav-item" data-route="middlegame"><span class="ico">⚔️</span><span>Trung cuộc</span></button>
+          <button class="nav-item" data-route="endgame"><span class="ico">👑</span><span>Tàn cuộc</span></button>
+          <button class="nav-item" data-route="analysis"><span class="ico">🔍</span><span>Phân tích</span></button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div style="font-size:11px;color:var(--text-muted);padding:0 6px;line-height:1.5;">
+          <div>📚 <b>61.195</b> biến thể ECO</div>
+          <div>⚡ <b>SF19 Full</b> 95MB Đa luồng</div>
+          <div>💎 <b>CEE WASM</b> CAPS2</div>
+        </div>
+        <div class="side-icons">
+          <button id="btn-theme-quick" title="Màu bàn cờ">🎨</button>
+          <button id="btn-sound-quick" title="Bật/Tắt âm thanh">🔊</button>
+          <button id="btn-settings-quick" title="Các tùy chỉnh Stockfish 19">⚙️</button>
+          <button id="btn-re-quick" title="RE Explorer (/re)">🛠️</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Dynamic Workspace -->
+    <main class="main-content" id="app-root"></main>
+  </div>
+
+  <!-- Reusable Modal -->
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <script src="/app/js/pieces.js"></script>
+  <script src="/app/js/sound.js"></script>
+  <script src="/app/js/chess-core.js"></script>
+  <script src="/app/js/openings.js"></script>
+  <script src="/app/js/middlegame-data.js"></script>
+  <script src="/app/js/endgame-data.js"></script>
+  <script src="/app/js/cee-client.js"></script>
+  <script src="/app/js/stockfish-client.js"></script>
+  <script src="/app/js/board.js"></script>
+  <script src="/app/js/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>

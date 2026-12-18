@@ -1,0 +1,15 @@
+{
+  "name": "chess-diamond-sf19",
+  "version": "1.0.0",
+  "description": "Chess.com Diamond Mastery: 61,195 Openings, Middlegame & Endgame Drills, Stockfish 19 Full (95MB Multi-Threaded) + Chess.com CEE CAPS2 Game Review",
+  "type": "commonjs",
+  "private": true,
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "setup": "node scripts/setup-assets.js",
+    "start": "node viewer/server.js",
+    "dev": "node viewer/server.js"
+  }
+}

@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: chess-diamond-sf19
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: 4321

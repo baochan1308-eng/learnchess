@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e2733"/>
+      <stop offset="100%" stop-color="#12161c"/>
+    </linearGradient>
+    <linearGradient id="pawn" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#95cc5a"/>
+      <stop offset="100%" stop-color="#69983b"/>
+    </linearGradient>
+    <linearGradient id="dia" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4eb8ff"/>
+      <stop offset="100%" stop-color="#00bcd4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <rect x="20" y="20" width="472" height="472" rx="92" fill="none" stroke="#81b64c" stroke-opacity="0.28" stroke-width="6"/>
+  <!-- Chess.com signature green pawn -->
+  <circle cx="236" cy="148" r="68" fill="url(#pawn)"/>
+  <path d="M168 232c0-15 12-26 26-26h84c14 0 26 11 26 26 0 13-9 23-21 25l34 128H155l34-128c-12-2-21-12-21-25z" fill="url(#pawn)"/>
+  <rect x="122" y="394" width="228" height="46" rx="22" fill="#5b8831"/>
+  <!-- Diamond gem badge -->
+  <polygon points="368,96 426,144 368,218 310,144" fill="url(#dia)" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+  <polygon points="368,96 402,144 368,218 334,144" fill="#ffffff" fill-opacity="0.28"/>
+</svg>

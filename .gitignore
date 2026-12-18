@@ -1,0 +1,21 @@
+# Clean GitHub Private Repository ignore rules
+# Keeps repo lightweight (~300 KB) — run `node scripts/setup-assets.js` on any new machine to download engines & ECO data.
+
+# Raw reverse-engineering dumps & private captures (NEVER push to public repos!)
+raw/
+src-recovered/
+viewer/index.html
+
+# Large binary WASM engines (~213 MB) & 33 MB ECO datasets (auto-downloaded via scripts/setup-assets.js)
+app/engine/*.wasm
+app/engine/*.js
+app/data/*.json
+
+# Local user data, build artifacts & helper binaries
+app/saved_games.json
+dist/
+tools/
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

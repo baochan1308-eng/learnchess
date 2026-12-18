@@ -1,0 +1,12 @@
+raw/
+src-recovered/
+dist/
+tools/
+.git/
+*.bat
+*.vbs
+*.ps1
+*.log
+app/saved_games.json
+viewer/index.html
+node_modules/

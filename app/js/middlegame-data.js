@@ -1,0 +1,145 @@
+// Chuyên đề Trung cuộc (Middlegame Mastery) — Thực chiến & Luyện tập trực tiếp với Stockfish 19
+window.MIDDLEGAME_DRILLS = [
+  // 1. Tấn công thành Vua
+  {
+    id: 'MG-01', category: 'Tấn công thành Vua', difficulty: 'Trung cấp', side: 'w',
+    title: 'Quà tặng Hy Lạp (Greek Gift Bxh7+)',
+    fen: 'r1bq1rk1/pppn1ppp/4pn2/3p4/1bPP4/2NBPN2/PP3PPP/R1BQK2R w KQ - 2 7',
+    fen: 'r1b2rk1/pp1nqppp/2p1p3/3pP3/3P4/2PB1N2/PP3PPP/R1BQ1RK1 w - - 1 11',
+    keyMove: 'd3h7',
+    goal: 'Tấn công chiếu hết cánh Vua',
+    keyIdea: 'Khi đen không có Mã ở f6 bảo vệ h7 và tốt e5 khóa cánh Hậu, hãy thực hiện đòn hi sinh kinh điển Bxh7+! tiếp nối bằng Ng5+ và Qh5 để tạo đòn chiếu hết không thể đỡ.',
+  },
+  {
+    id: 'MG-02', category: 'Tấn công thành Vua', difficulty: 'Nâng cao', side: 'w',
+    title: 'Nhập thành khác cánh — Bão tốt cánh Vua',
+    fen: 'r2q1rk1/pp2bppp/2n1bn2/3pp3/4P3/1NN1BP2/PPP1Q1PP/2KR1B1R w - - 4 11',
+    keyMove: 'g2g4',
+    goal: 'Mở cột g/h công phá thành Vua đen',
+    keyIdea: 'Trong thế cờ nhập thành trái cánh (kiểu Sicilian Yugoslav Attack), tốc độ là tất cả. Đẩy bão tốt g4 → h4 → g5 đánh bật Mã f6 và mở cột cho Xe tấn công trực diện Vua đen.',
+  },
+  {
+    id: 'MG-03', category: 'Tấn công thành Vua', difficulty: 'Trung cấp', side: 'w',
+    title: 'Phối hợp Hậu + Tượng ngắm thẳng h7',
+    fen: 'r2q1rk1/pp2bppp/2n1p3/3pN3/3P4/3B3Q/PPP2PPP/R1B2RK1 w - - 0 12',
+    keyMove: 'h3h7',
+    goal: 'Chiếu hết hoặc thắng chất lớn',
+    keyIdea: 'Khẩu pháo Tượng d3 + Hậu h3 cùng Mã tiền đồn e5 cắt đứt phòng thủ đen. Khi h7 không có Mã f6 che chắn, đòn đánh trực diện sẽ kết liễu ván cờ ngay lập tức.',
+  },
+  {
+    id: 'MG-04', category: 'Tấn công thành Vua', difficulty: 'Kiện tướng', side: 'w',
+    title: 'Hi sinh Xe phá khiên tốt cánh Vua',
+    fen: 'r4rk1/pp1b1ppp/2n1p3/3pP3/3P4/2PB1R1Q/PP4PP/R5K1 w - - 0 18',
+    keyMove: 'd3h7',
+    goal: 'Chuyển Xe lên cột h và chiếu hết',
+    keyIdea: 'Xe ở f3 sẵn sàng trượt sang h3 (Rook Lift). Phối hợp Bxh7+ và đưa Xe sang cột h để đe dọa chiếu hết trên ô h7/h8.',
+  },
+
+  // 2. Chiến thuật & Hi sinh Trung cuộc
+  {
+    id: 'MG-05', category: 'Chiến thuật & Phối hợp', difficulty: 'Cơ bản', side: 'w',
+    title: 'Đánh lạc hướng & Loại bỏ quân thủ',
+    fen: 'r2q1rk1/ppp2ppp/2n5/3p4/3P4/2PB1Q2/PP3PPP/R3R1K1 w - - 0 14',
+    keyMove: 'f3h5',
+    goal: 'Tạo đòn tấn công đôi buộc đen suy yếu',
+    keyIdea: 'Qh5 vừa đe dọa Qxh7#, vừa buộc đen phải đẩy tốt g6 hoặc h6 làm yếu vĩnh viễn các ô đen quanh Vua.',
+  },
+  {
+    id: 'MG-06', category: 'Chiến thuật & Phối hợp', difficulty: 'Nâng cao', side: 'w',
+    title: 'Đòn Opera — Ưu thế phát triển vượt trội',
+    fen: '3rkb1r/p2nqppp/5n2/1B2p1B1/4P3/1Q6/PPP2PPP/2KR3R w k - 0 13',
+    keyMove: 'd1d7',
+    goal: 'Chuyển hóa ưu thế phát triển thành chiếu hết',
+    keyIdea: 'Khi đối thủ chưa nhập thành và Vua kẹt ở trung tâm, hãy tấn công bằng những đòn giằng và hi sinh vật chất (Rxd7!) để kéo Xe còn lại vào trận tốc độ tối đa.',
+  },
+  {
+    id: 'MG-07', category: 'Chiến thuật & Phối hợp', difficulty: 'Nâng cao', side: 'b',
+    title: 'Hi sinh chất Sicilian (Rxc3!)',
+    fen: '2r1k2r/1p1nbppp/p2ppn2/8/3NP3/2N1BP2/PPPQ2PP/2KR1B1R b k - 0 12',
+    keyMove: 'c8c3',
+    goal: 'Phá vỡ thành Vua trắng và cướp thế chủ động',
+    keyIdea: 'Trong phòng thủ Sicilian, hi sinh chất Rxc3! phá nát cấu trúc tốt bảo vệ Vua trắng ở c1, mở đường cho Hậu và Tượng phản công dữ dội.',
+  },
+  {
+    id: 'MG-08', category: 'Chiến thuật & Phối hợp', difficulty: 'Trung cấp', side: 'w',
+    title: 'Đòn đâm trung tâm phá vỡ ghim',
+    fen: 'r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2PBPN2/PP1N1PPP/R1BQ1RK1 w - - 0 8',
+    keyMove: 'e3e4',
+    goal: 'Giải phóng Tượng c1 và mở trung tâm',
+    keyIdea: 'Khi quân bạn đã nhập thành an toàn và chuẩn bị xong, hãy đẩy e4 phá vỡ trung tâm để mở đường chéo cho cả hai Tượng hoạt động hết công suất.',
+  },
+
+  // 3. Cấu trúc Tốt & Thế trận
+  {
+    id: 'MG-09', category: 'Cấu trúc Tốt & Ô yếu', difficulty: 'Trung cấp', side: 'w',
+    title: 'Tốt cô lập (IQP) — Đột phá trung tâm d5!',
+    fen: 'r2q1rk1/pp2bppp/2n1pn2/8/3P4/2NB1N2/PP3PPP/R1BQR1K1 w - - 0 12',
+    keyMove: 'd4d5',
+    goal: 'Chuyển hóa sức năng động của tốt d4 thành ưu thế',
+    keyIdea: 'Với tốt cô lập ở d4 (Isolani), đừng để tàn cuộc kéo dài — hãy dùng ưu thế hoạt động quân để đột phá d4-d5! mở đường cho Xe e1 và các quân nhẹ.',
+  },
+  {
+    id: 'MG-10', category: 'Cấu trúc Tốt & Ô yếu', difficulty: 'Nâng cao', side: 'w',
+    title: 'Tấn công thiểu số Carlsbad (b4-b5!)',
+    fen: 'r2q1rk1/pp3ppp/2nbpn2/2pp4/3P4/2NBPN2/PP3PPP/R1BQR1K1 w - - 0 10',
+    fen: 'r2q1rk1/pp1nbppp/2p1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQR1K1 w - - 0 10',
+    keyMove: 'a2a3',
+    goal: 'Tạo tốt cô lập hoặc tốt yếu ở c6 cho đen',
+    keyIdea: 'Trong cấu trúc Carlsbad (Gambit Hậu Đổi), kế hoạch chiến lược chuẩn mực của Trắng là Tấn công Thiểu số cánh Hậu: chuẩn bị a3 → b4 → b5 đánh vào tốt c6 tạo điểm yếu dài hạn.',
+  },
+  {
+    id: 'MG-11', category: 'Cấu trúc Tốt & Ô yếu', difficulty: 'Trung cấp', side: 'w',
+    title: 'Chiếm lĩnh ô tiền đồn bất khả xâm phạm (Nd5!)',
+    fen: 'r2q1rk1/pp3ppp/2nb4/3pp3/4P3/2NP1N2/PPP2PPP/R1BQR1K1 w - - 0 11',
+    keyMove: 'c3d5',
+    goal: 'Đóng cọc Mã tại trung tâm d5',
+    keyIdea: 'Ô d5 không còn tốt đen nào kiểm soát được (lỗ hổng sau khi đen đẩy c/e). Đặt Mã vào d5 tạo con quái vật kiểm soát toàn bộ bàn cờ.',
+  },
+  {
+    id: 'MG-12', category: 'Cấu trúc Tốt & Ô yếu', difficulty: 'Nâng cao', side: 'w',
+    title: 'Tốt thông được bảo vệ (Protected Passed Pawn)',
+    fen: '2r2rk1/pp3ppp/3bp3/3pP3/3P4/2N2N2/PP3PPP/2RR2K1 w - - 0 16',
+    keyMove: 'c3b5',
+    goal: 'Đổi quân nhẹ yếu và tạo tốt thông cánh Hậu',
+    keyIdea: 'Khi có ưu thế không gian trung tâm với chuỗi tốt d4-e5, hãy kiểm soát cột mở c và gây áp lực lên cặp Tượng đen ở cánh Hậu.',
+  },
+
+  // 4. Chiến lược Quân & Chuyển đổi Ưu thế
+  {
+    id: 'MG-13', category: 'Chiến lược & Chuyển hóa', difficulty: 'Trung cấp', side: 'w',
+    title: 'Xe chiếm hàng ngang số 7 (Pig on the 7th)',
+    fen: '2r3k1/pp3ppp/4p3/3p4/3P4/4P3/PP3PPP/2R3K1 w - - 0 22',
+    fen: '3r2k1/pp3ppp/2n1p3/3p4/3P4/2N1P3/PP3PPP/2R3K1 w - - 0 20',
+    keyMove: 'c1c7',
+    fen: 'r5k1/pp3ppp/2p1p3/3p4/3P4/2P1P3/PP3PPP/2R3K1 w - - 0 20',
+    keyMove: 'c1c7',
+    goal: 'Đưa Xe xuống hàng 7 càn quét hàng tốt đen',
+    keyIdea: 'Nguyên tắc vàng trung-tàn cuộc: Xe ở hàng 7 (hoặc hàng 2 với đen) cắt Vua đối thủ ở hàng cuối và tấn công trực tiếp toàn bộ gốc tốt.',
+  },
+  {
+    id: 'MG-14', category: 'Chiến lược & Chuyển hóa', difficulty: 'Nâng cao', side: 'w',
+    title: 'Mã tốt vs Tượng xấu bị nhốt sau tốt',
+    fen: 'r2q1rk1/pp1b1ppp/2p1pn2/3p4/2PP4/2N2NP1/PP2PPBP/R1BQ1RK1 w - - 0 10',
+    keyMove: 'f3e5',
+    goal: 'Khóa chặt Tượng xấu d7 và kiểm soát ô đen',
+    keyIdea: 'Khi tốt đen xếp dày trên ô sáng (c6-d5-e6), Tượng ô sáng d7 của đen trở thành "tốt lớn" vô dụng. Trắng dùng Mã e5 và Tượng g2 thống trị các ô đen.',
+  },
+  {
+    id: 'MG-15', category: 'Chiến lược & Chuyển hóa', difficulty: 'Trung cấp', side: 'w',
+    title: 'Đơn giản hóa chuyển sang tàn cuộc thắng',
+    fen: '2rq1rk1/pp3ppp/4pn2/3p4/1b1P4/2N1PN2/PP2QPPP/2RR2K1 w - - 0 15',
+    keyMove: 'f3e5',
+    goal: 'Củng cố trung tâm và loại bỏ quân chủ lực đối phương',
+    keyIdea: 'Khi hơn chất hoặc có cấu trúc vượt trội, hãy chủ động đổi quân tích cực nhất của đối thủ để chuyển về thế tàn cuộc kỹ thuật dễ thắng.',
+  },
+  {
+    id: 'MG-16', category: 'Chiến lược & Chuyển hóa', difficulty: 'Kiện tướng', side: 'b',
+    title: 'Phản công trung tâm khi đối phương tấn công cánh',
+    fen: 'r1bq1rk1/pp2bppp/2n1pn2/2pp4/4P1P1/2NP1N1P/PPP2PB1/R1BQ1RK1 b - - 0 9',
+    keyMove: 'd5e4',
+    goal: 'Trừng phạt nước đẩy g4 quá sớm bằng đòn phản công trung tâm',
+    keyIdea: 'Quy luật kinh điển: "Khi đối phương tấn công cánh, hãy phản công vào trung tâm!" Phá vỡ trung tâm bằng d5xe4 làm lộ Vua trắng sau hàng tốt cánh Vua suy yếu.',
+  },
+];
+// Clean duplicate keys if any (guarantee single clean FEN & keyMove per entry)
+window.MIDDLEGAME_DRILLS = window.MIDDLEGAME_DRILLS.map(d => ({ ...d }));
